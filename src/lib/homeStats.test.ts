@@ -9,7 +9,6 @@ import {
   getSubjectTargets,
   getStreak,
   type SubjectTarget,
-  type StreakResult,
 } from "./homeStats";
 
 const now = new Date(2026, 10, 25, 12, 0, 0).getTime();
@@ -104,6 +103,7 @@ describe("getRecentAccuracy", () => {
     expect(result.value).toBeNull();
     expect(result.totalAttempts).toBe(0);
   });
+});
 
 describe("getSyllabusCoverage", () => {
   const chapters = [
@@ -239,7 +239,7 @@ describe("getStreak", () => {
     const targets: SubjectTarget[] = [
       { subjectId: "maths", subjectName: "Maths", yesterdayCount: 10, todayCount: 10, target: 10, met: true, hasHistory: true },
     ];
-    const dayOffs = new Set();
+    const dayOffs = new Set<string>();
     const result = getStreak(targets, dayOffs, now);
     expect(result.paused).toBe(false);
     expect(result.metToday).toBe(true);
@@ -247,6 +247,7 @@ describe("getStreak", () => {
   });
 });
 
+describe("getRecentAccuracy edge cases", () => {
   it("session with zero attempts is ignored", () => {
     const sessions = [
       session({
