@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
+import { createPortal } from "react-dom";
 import type { SessionRecord } from "../../database";
 import {
   getPracticeTimelineSegments,
@@ -129,6 +130,23 @@ export default function StudyIntervalPanel({ userId, sessions }: Props) {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (!isEditing) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !timePicker && !copyOpen) {
+        setIsEditing(false);
+        setError(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isEditing, timePicker, copyOpen]);
 
   useEffect(() => {
     if (!timePicker) return;
@@ -360,9 +378,11 @@ export default function StudyIntervalPanel({ userId, sessions }: Props) {
     const dragLow = dragStart === null || dragEnd === null ? 0 : Math.min(dragStart, dragEnd);
     const dragHigh = dragStart === null || dragEnd === null ? 0 : Math.max(dragStart, dragEnd);
 
-    return (
-      <section className="study-schedule-screen measure-sheet-enter" aria-labelledby="study-schedule-title">
-        <div className="study-schedule-topbar">
+    return createPortal(
+      <div className="study-schedule-backdrop" role="presentation">
+        <section className="study-schedule-screen" role="dialog" aria-modal="true" aria-labelledby="study-schedule-title">
+          <div className="study-schedule-grabber" aria-hidden="true"><span /></div>
+          <div className="study-schedule-topbar">
           <button type="button" onClick={() => { setIsEditing(false); setError(null); }}>
             Cancel
           </button>
@@ -374,8 +394,9 @@ export default function StudyIntervalPanel({ userId, sessions }: Props) {
           >
             {isSaving ? "Saving…" : "Done"}
           </button>
-        </div>
+          </div>
 
+          <div className="study-schedule-scroll">
         <h1 id="study-schedule-title">Study schedule</h1>
         <p className="study-schedule-intro">
           Your weekly routine. Changes start tomorrow; today's intervals stay as they are.
@@ -684,7 +705,10 @@ export default function StudyIntervalPanel({ userId, sessions }: Props) {
             </section>
           </div>
         )}
-      </section>
+          </div>
+        </section>
+      </div>,
+      document.body,
     );
   }
 
