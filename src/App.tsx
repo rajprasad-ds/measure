@@ -2470,17 +2470,51 @@ function App() {
           ) : (
             <ul>
               {todaySessions.slice(0, 4).map((record) => {
-                const questionCount = record.rightCount + record.wrongCount + record.couldntSolveCount;
+                const questionCount =
+                  record.rightCount + record.wrongCount + record.couldntSolveCount;
+                const accuracy =
+                  questionCount > 0
+                    ? Math.round((record.rightCount / questionCount) * 100)
+                    : null;
+                const averageSeconds =
+                  record.avgTimePerQuestionMs === null
+                    ? null
+                    : Math.round(record.avgTimePerQuestionMs / 1000);
+                const averageTime =
+                  averageSeconds === null
+                    ? "—"
+                    : `${Math.floor(averageSeconds / 60)}:${String(averageSeconds % 60).padStart(2, "0")}`;
+                const activeMinutes = Math.round(record.activeTimeMs / 60000);
+                const startTime = new Date(record.startedAt).toLocaleTimeString([], {
+                  hour: "numeric",
+                  minute: "2-digit",
+                });
+                const endTime = new Date(record.endedAt).toLocaleTimeString([], {
+                  hour: "numeric",
+                  minute: "2-digit",
+                });
                 return (
-                  <li key={record.id}>
-                    <div className="history-session-title">
-                      <strong>{record.chapter}</strong>
-                      <span>{record.subject} · {record.plannedDurationMinutes} min planned</span>
+                  <li className="measure-history-row" key={record.id}>
+                    <div className="measure-history-subject">
+                      <strong>{record.subject}</strong>
+                      <span className="measure-history-chapter">{record.chapter}</span>
+                      <span className="measure-history-planned">{record.plannedDurationMinutes} min planned</span>
                     </div>
-                    <div className="history-session-stats">
-                      <span>{questionCount} attempted</span>
-                      <span>{record.rightCount} right</span>
-                      <span>{formatStopwatch(record.activeTimeMs)} active</span>
+                    <div className="measure-history-usage">
+                      <span className="measure-history-used">{activeMinutes > 0 ? `${activeMinutes} min` : "under 1 min"}</span>
+                      <strong>{questionCount}</strong>
+                      <span className="measure-history-label">total attempt</span>
+                    </div>
+                    <div className="measure-history-metric">
+                      <strong>{accuracy === null ? "—" : `${accuracy}%`}</strong>
+                      <span className="measure-history-label">Accuracy</span>
+                    </div>
+                    <div className="measure-history-metric">
+                      <strong>{averageTime}</strong>
+                      <span className="measure-history-label">avg time per question</span>
+                    </div>
+                    <div className="measure-history-times">
+                      <span>{startTime} – {endTime}</span>
                     </div>
                   </li>
                 );
