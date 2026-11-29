@@ -3254,3 +3254,103 @@ h1 {
 @media (min-width:700px) {
   .study-schedule-screen { border-right:1px solid #262626; border-left:1px solid #262626; }
 }
+
+
+/* Today's practice history — closely follows the v4 mockup's compact four-column rows. */
+.measure-today-history > ul {
+  background: #0e0e0e;
+  border-radius: 26px;
+  padding: 12px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+.measure-today-history > ul > li.measure-history-row {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr .9fr 1.1fr;
+  align-items: center;
+  border: 1px solid #333;
+  border-radius: 26px;
+  padding: 10px 0 8px;
+  margin-bottom: 8px;
+  text-align: center;
+  min-width: 0;
+}
+.measure-today-history > ul > li.measure-history-row:last-child { margin-bottom: 0; }
+.measure-history-row > div {
+  min-width: 0;
+  padding: 0 6px;
+  border-left: 1px solid #333;
+}
+.measure-history-row > .measure-history-subject {
+  border-left: 0;
+  text-align: left;
+  padding-left: 16px;
+}
+.measure-history-subject strong {
+  display: block;
+  color: #fff;
+  font-size: 20px;
+  line-height: 1.15;
+  font-weight: 700;
+}
+.measure-history-chapter {
+  display: block;
+  color: #888;
+  font-size: 13px;
+  line-height: 1.25;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.measure-history-planned {
+  display: block;
+  color: #5fd35f;
+  font-size: 11px;
+  line-height: 1.25;
+  font-weight: 700;
+  margin-top: 4px;
+}
+.measure-history-used {
+  display: block;
+  color: #ff3b3b;
+  font-size: 10px;
+  line-height: 1.2;
+  font-weight: 700;
+}
+.measure-history-usage strong,
+.measure-history-metric strong {
+  display: block;
+  color: #fff;
+  font-size: 26px;
+  line-height: 1.05;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.measure-history-label {
+  display: block;
+  color: #ccc;
+  font-size: 8px;
+  line-height: 1.2;
+}
+.measure-history-times {
+  grid-column: 1 / -1;
+  border-left: 0 !important;
+  border-top: 1px solid #262626;
+  margin: 9px 12px 0;
+  padding: 7px 4px 0 !important;
+  color: #8d8d8d;
+  text-align: right;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 390px) {
+  .measure-today-history > ul { padding: 8px; }
+  .measure-today-history > ul > li.measure-history-row {
+    grid-template-columns: 1.05fr .85fr .8fr 1fr;
+    border-radius: 22px;
+  }
+  .measure-history-row > .measure-history-subject { padding-left: 10px; }
+  .measure-history-subject strong { font-size: 17px; }
+  .measure-history-chapter { font-size: 12px; }
+  .measure-history-usage strong,
+  .measure-history-metric strong { font-size: 22px; }
+}
