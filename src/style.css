@@ -3502,3 +3502,47 @@ h1 {
   .study-schedule-backdrop,
   .study-schedule-screen { animation: none; }
 }
+
+
+/* Study schedule refinement: return to Measure's original solid surfaces. */
+.study-schedule-backdrop {
+  background: rgb(0 0 0 / 48%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.study-schedule-screen {
+  border: 0;
+  border-bottom: 0;
+  background: #141414;
+  box-shadow: 0 -18px 70px rgb(0 0 0 / 34%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.study-day-off-row,
+.study-interval-edit-list,
+.study-schedule-actions,
+.study-grace-setting {
+  border-color: #262626;
+  background: #101012;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.study-interval-edit-item { background: #101012; border-color: #262626; }
+.study-interval-edit-item.is-selected { background: #19191c; }
+.study-time-field>button {
+  border-color: #303035;
+  background: #222226;
+}
+.study-time-picker-overlay,
+.study-copy-overlay {
+  background: rgb(0 0 0 / 72%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.study-time-picker,
+.study-copy-sheet {
+  border-color: #38383d;
+  background: #1b1b1f;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
