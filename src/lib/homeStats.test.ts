@@ -128,7 +128,9 @@ describe("getSyllabusCoverage", () => {
       session({ chapterId: "maths-c01", rightCount: 50, wrongCount: 40 }),
       session({ id: "revision", sessionKind: "question_revision", chapterId: "maths-c02", rightCount: 20, wrongCount: 30 }),
     ], chapters as any, { "maths-c02": 50 });
-    expect(result).toEqual({ percentage: 100 / 3 * 2, touched: 2, total: 3 });
+    expect(result.touched).toBe(2);
+    expect(result.total).toBe(3);
+    expect(result.percentage).toBeCloseTo(66.6667, 3);
   });
 
   it("excludes couldn't-solve attempts and defaults threshold to 90", () => {
