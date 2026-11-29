@@ -194,23 +194,19 @@ export default function StatSection({
         </div>
 
         <div className="measure-chip-row">
-          <div
-            className={`measure-chip ${nil || lowData ? "measure-chip-muted" : ""}`}
-          >
+          <div className={`measure-chip ${nil || lowData ? "measure-chip-muted" : ""}`}>
             <b>{nil ? "–" : Math.round(accuracy.value!)}%</b>
             <span>Accuracy</span>
-          </button>
-          <div
-            className={`measure-chip ${nil || lowData ? "measure-chip-muted" : ""}`}
-          >
+          </div>
+          <div className={`measure-chip ${avgTimeNil ? "measure-chip-muted" : ""}`}>
             <b>{avgTimeNil ? "–" : formatTime(avgTime.value!)}</b>
             <span>Avg time</span>
           </div>
-          <div type="button" className="measure-chip">
+          <div className="measure-chip">
             <b>{coveragePct}%</b>
             <span>Coverage</span>
           </div>
-          <div type="button" className={`measure-chip ${dayOff || streak.count === 0 ? "measure-chip-muted" : ""}`}>
+          <div className={`measure-chip ${dayOff || streak.count === 0 ? "measure-chip-muted" : ""}`}>
             <b>{streakLabel}</b>
             <span>Streak</span>
           </div>
