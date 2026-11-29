@@ -2525,7 +2525,6 @@ function App() {
                       <span>{startTime} – {endTime}</span>
                     </div>
                   </li>
-      </TabScreenTransition>
                 );
               })}
             </ul>
@@ -2534,6 +2533,7 @@ function App() {
         <MainNavigation activeTab={activeTab} onNavigate={navigate} />
       </section>
     </main>
+      </TabScreenTransition>
   );
 }
 
