@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
+import { motion } from "motion/react";
+import { overlayVariants, sheetVariants } from "../../design-system/motion";
 import type { SessionRecord } from "../../database";
 import {
   getPracticeTimelineSegments,
@@ -379,8 +381,8 @@ export default function StudyIntervalPanel({ userId, sessions }: Props) {
     const dragHigh = dragStart === null || dragEnd === null ? 0 : Math.max(dragStart, dragEnd);
 
     return createPortal(
-      <div className="study-schedule-backdrop" role="presentation">
-        <section className="study-schedule-screen" role="dialog" aria-modal="true" aria-labelledby="study-schedule-title">
+      <motion.div className="study-schedule-backdrop" role="presentation" variants={overlayVariants} initial="initial" animate="animate">
+        <motion.section className="study-schedule-screen" role="dialog" aria-modal="true" aria-labelledby="study-schedule-title" variants={sheetVariants} initial="initial" animate="animate">
           <div className="study-schedule-grabber" aria-hidden="true"><span /></div>
           <div className="study-schedule-topbar">
           <button type="button" onClick={() => { setIsEditing(false); setError(null); }}>
@@ -654,14 +656,17 @@ export default function StudyIntervalPanel({ userId, sessions }: Props) {
         {notice && <p className="study-schedule-notice" role="status">{notice}</p>}
 
         {copyOpen && (
-          <div
+          <motion.div
             className="study-copy-overlay"
+            variants={overlayVariants}
+            initial="initial"
+            animate="animate"
             role="presentation"
             onMouseDown={(event) => {
               if (event.target === event.currentTarget) setCopyOpen(false);
             }}
           >
-            <section className="study-copy-sheet" role="dialog" aria-modal="true" aria-labelledby="study-copy-title">
+            <motion.section className="study-copy-sheet" role="dialog" aria-modal="true" aria-labelledby="study-copy-title" variants={sheetVariants} initial="initial" animate="animate">
               <h2 id="study-copy-title">Copy {WEEKDAYS.find((day) => day.id === selectedDay)?.label} to…</h2>
               <p>Replaces the selected days' schedules with this day's intervals.</p>
               <div className="study-copy-days">
@@ -702,12 +707,12 @@ export default function StudyIntervalPanel({ userId, sessions }: Props) {
               <button type="button" className="study-copy-cancel" onClick={() => setCopyOpen(false)}>
                 Cancel
               </button>
-            </section>
-          </div>
+            </motion.section>
+          </motion.div>
         )}
           </div>
-        </section>
-      </div>,
+        </motion.section>
+      </motion.div>,
       document.body,
     );
   }
