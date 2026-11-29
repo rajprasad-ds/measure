@@ -3,7 +3,9 @@ import type { User } from "@supabase/supabase-js";
 import {
   database,
   type AttemptRecord,
+  type ChapterThresholdRecord,
   type SessionRecord,
+  type StudyDaySnapshotRecord,
 } from "./database";
 import type {
   FactCard,
@@ -20,7 +22,6 @@ import {
   createFactCard,
   createFactCardAndLink,
   linkQuestionAndFact,
-  recordQuestionSeen,
   softDeleteFactCard,
   softDeleteQuestionCard,
   unlinkQuestionAndFact,
@@ -68,6 +69,11 @@ import AccountPanel from "./features/account/AccountPanel";
 import CardsScreen from "./features/cards/CardsScreen";
 import MainNavigation from "./features/navigation/MainNavigation";
 import SyncScreen from "./features/sync/SyncScreen";
+import StudyIntervalPanel from "./features/study-interval/StudyIntervalPanel";
+import StatSection from "./features/home/StatSection";
+import { getActiveStudyInterval, getPracticeSessionEndAt, resolveDayIntervals } from "./features/study-interval/studyInterval";
+import { getOrCreateStudyDaySnapshot, syncStudySchedule } from "./features/study-interval/studyIntervalRepository";
+import { getFeedbackDeadlineAt, isFeedbackExpired } from "./features/study-interval/feedbackDeadline";
 
 const DURATIONS = [30, 45, 60, 90, 120];
 const ACTIVE_SESSION_SAVE_DEBOUNCE_MS = 300;
@@ -91,6 +97,8 @@ function App() {
     useState<InactivityWarning | null>(null);
   const [persistenceError, setPersistenceError] = useState<string | null>(null);
   const [savedSessions, setSavedSessions] = useState<SessionRecord[]>([]);
+  const [studyDaySnapshots, setStudyDaySnapshots] = useState<StudyDaySnapshotRecord[]>([]);
+  const [chapterThresholds, setChapterThresholds] = useState<Record<string, number>>({});
   const [questionCards, setQuestionCards] = useState<QuestionCard[]>([]);
   const [factCards, setFactCards] = useState<FactCard[]>([]);
   const [questionFactLinks, setQuestionFactLinks] = useState<QuestionFactLink[]>([]);
@@ -100,6 +108,8 @@ function App() {
   const [isSavingSession, setIsSavingSession] = useState(false);
   const [databaseError, setDatabaseError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [studyIntervalError, setStudyIntervalError] = useState<string | null>(null);
+  const [isStartingSession, setIsStartingSession] = useState(false);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [authMessage, setAuthMessage] = useState<string | null>(null);
@@ -129,6 +139,7 @@ function App() {
   const activeSessionWriteQueue = useRef<Promise<void>>(Promise.resolve());
   const previousAuthUserId = useRef<string | null>(null);
   const accountDataLoadVersion = useRef(0);
+  const expiredSessionCleanupInProgress = useRef(false);
 
   useEffect(() => {
     const nextUserId = authUser?.id ?? null;
@@ -138,6 +149,42 @@ function App() {
       setDriveConnectionError(null);
     }
     previousAuthUserId.current = nextUserId;
+  }, [authUser?.id]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!authUser) {
+      setStudyDaySnapshots([]);
+      setChapterThresholds({});
+      return () => { cancelled = true; };
+    }
+
+    void (async () => {
+      try {
+        // Load the recurring schedule before creating today's immutable snapshot.
+        await syncStudySchedule(authUser.id);
+        await getOrCreateStudyDaySnapshot(authUser.id, new Date());
+        const [snapshots, thresholdRecords] = await Promise.all([
+          database.studyDaySnapshots.where("ownerUserId").equals(authUser.id).toArray(),
+          database.chapterThresholds.where("ownerUserId").equals(authUser.id).toArray(),
+        ]);
+        if (cancelled) return;
+        setStudyDaySnapshots(snapshots);
+        setChapterThresholds(Object.fromEntries(
+          thresholdRecords.map((record: ChapterThresholdRecord) => [record.chapterId, record.threshold]),
+        ));
+      } catch (error) {
+        if (!cancelled) {
+          setDatabaseError(
+            error instanceof Error
+              ? `Could not load home statistics settings: ${error.message}`
+              : "Could not load home statistics settings.",
+          );
+        }
+      }
+    })();
+
+    return () => { cancelled = true; };
   }, [authUser?.id]);
 
   async function refreshCardData(expectedVersion?: number) {
@@ -227,6 +274,78 @@ function App() {
     await database.activeSession.delete("current");
     setPersistenceError(null);
   }
+  async function discardExpiredPendingSession(pendingSession: ActiveSession) {
+    // Remove the pending session snapshot, then clean only its unreferenced,
+    // account-owned local image drafts. Never cascade into independently saved cards.
+    await clearActiveSessionSnapshot();
+    const candidateImageIds = new Set<string>();
+    Object.values(pendingSession.feedback).forEach((feedback) => {
+      const questionDraft = feedback.questionDraft;
+      const smarterDraft = feedback.smarterApproachDraft;
+      const factDraft = feedback.factDraft;
+      [
+        questionDraft?.promptImageId,
+        questionDraft?.solutionImageId,
+        ...(questionDraft?.solutionImageIds ?? []),
+        smarterDraft?.solutionImageId,
+        ...(smarterDraft?.solutionImageIds ?? []),
+        factDraft?.promptImageId,
+        factDraft?.contentImageId,
+      ].forEach((id) => { if (id) candidateImageIds.add(id); });
+    });
+    if (!authUser) return;
+    const ownerUserId = authUser.id;
+    const [questions, facts] = await Promise.all([
+      database.questions.toArray(),
+      database.factCards.toArray(),
+    ]);
+    // A fact card is independent of the practice session that prompted it.
+    // Detach its optional attempt provenance when that attempt is discarded.
+    const discardedAttemptIds = new Set(
+      Object.values(pendingSession.feedback)
+        .map((feedback) => feedback.attemptId)
+        .filter((id): id is string => Boolean(id)),
+    );
+    const factsToDetach = facts.filter((card) =>
+      card.ownerUserId === authUser.id &&
+      Boolean(card.createdFromAttemptId && discardedAttemptIds.has(card.createdFromAttemptId)),
+    );
+    if (factsToDetach.length > 0) {
+      const detachedAt = new Date().toISOString();
+      await database.transaction("rw", database.factCards, async () => {
+        for (const card of factsToDetach) {
+          const detached: FactCard = {
+            ...card,
+            syncStatus: "pending",
+            updatedAt: detachedAt,
+          };
+          delete detached.createdFromAttemptId;
+          await database.factCards.put(detached);
+        }
+      });
+      await refreshCardData();
+    }
+    if (candidateImageIds.size === 0) return;
+    const referencedImageIds = new Set<string>();
+    questions.forEach((card) => [
+      card.promptImageId, card.solutionImageId, card.smarterApproachImageId,
+      ...(card.solutionImageIds ?? []),
+    ].forEach((id) => { if (id) referencedImageIds.add(id); }));
+    facts.forEach((card) => [card.promptImageId, card.contentImageId]
+      .forEach((id) => { if (id) referencedImageIds.add(id); }));
+    const candidateIds = Array.from(candidateImageIds).filter((id) => !referencedImageIds.has(id));
+    if (candidateIds.length === 0) return;
+    const rows = await database.localImages.bulkGet(candidateIds);
+    const deletableIds = candidateIds.filter((_, index) =>
+      rows[index]?.ownerUserId === ownerUserId &&
+      ["local", "pending", "failed"].includes(rows[index]!.status),
+    );
+    if (deletableIds.length === 0) return;
+    await database.transaction("rw", database.localImages, database.localImageBlobs, async () => {
+      await database.localImages.bulkDelete(deletableIds);
+      await database.localImageBlobs.bulkDelete(deletableIds);
+    });
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -315,6 +434,35 @@ function App() {
       document.removeEventListener("keydown", markInteraction);
     };
   }, [session?.phase]);
+
+  useEffect(() => {
+    if (!recoveryCandidate || !authUser || recoveryCandidate.session.feedbackDeadlineAt !== undefined) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const daySnapshot = await getOrCreateStudyDaySnapshot(authUser.id, new Date(recoveryCandidate.session.startedAt));
+        const deadlineAt = daySnapshot
+          ? getFeedbackDeadlineAt(new Date(recoveryCandidate.session.startedAt), daySnapshot.schedule, daySnapshot.feedbackGraceHours ?? 6)
+          : null;
+        if (cancelled) return;
+        if (isFeedbackExpired(deadlineAt, Date.now())) {
+          await discardExpiredPendingSession(recoveryCandidate.session);
+          if (!cancelled) {
+            setRecoveryCandidate(null);
+            setStudyIntervalError("The feedback deadline has passed. The unfinished practice session was discarded. Independently saved fact cards were kept.");
+          }
+          return;
+        }
+        setRecoveryCandidate((current) => current ? {
+          ...current,
+          session: { ...current.session, feedbackDeadlineAt: deadlineAt ?? undefined },
+        } : current);
+      } catch (error) {
+        if (!cancelled) setPersistenceError(error instanceof Error ? error.message : "Could not check the feedback deadline.");
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [recoveryCandidate, authUser]);
 
   useEffect(() => {
     let cancelled = false;
@@ -674,6 +822,25 @@ function App() {
   }, [authUser]);
 
   useEffect(() => {
+    if (!session || session.sessionKind !== "practice" || session.phase !== "feedback") return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, [session?.phase]);
+
+  useEffect(() => {
+    if (!session || session.sessionKind !== "practice" || session.phase !== "feedback" || !isFeedbackExpired(session.feedbackDeadlineAt, now)) return;
+    if (expiredSessionCleanupInProgress.current) return;
+    expiredSessionCleanupInProgress.current = true;
+    void discardExpiredPendingSession(session).then(() => {
+      setSession(null);
+      setStudyIntervalError("The feedback deadline has passed. This unfinished practice session was discarded; independently saved fact cards were kept.");
+    }).catch((error: unknown) => {
+      expiredSessionCleanupInProgress.current = false;
+      setPersistenceError(error instanceof Error ? error.message : "Could not discard expired feedback.");
+    });
+  }, [session, now]);
+
+  useEffect(() => {
     if (!session || session.phase !== "active") return;
 
     const timer = window.setInterval(() => setNow(Date.now()), 30);
@@ -843,29 +1010,54 @@ function App() {
     }
   }
 
-  function startSession(event: React.FormEvent<HTMLFormElement>) {
+  async function startSession(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!authUser || isStartingSession) return;
+    setIsStartingSession(true);
+    setStudyIntervalError(null);
     const startedAt = Date.now();
-    lastInteractionAtRef.current = startedAt;
-    pendingWarningRef.current = null;
-    setPendingWarning(null);
-    setNow(startedAt);
-    setSession({
-      ...setup,
-      sessionKind: "practice",
-      phase: "active",
-      startedAt,
-      endsAt: startedAt + setup.duration * 60_000,
-      endedAt: null,
-      questionNumber: setup.startingQuestion,
-      questionNumberText: String(setup.startingQuestion),
-      questionElapsedMs: 0,
-      questionStartedAt: null,
-      questionTimesMs: {},
-      longQuestionPromptedNumbers: [],
-      feedback: {},
-      record: null,
-    });
+    expiredSessionCleanupInProgress.current = false;
+    try {
+      const daySnapshot = await getOrCreateStudyDaySnapshot(authUser.id, new Date(startedAt));
+      if (!daySnapshot) {
+        setStudyIntervalError("Set your weekly Study Intervals before starting a practice session.");
+        return;
+      }
+      const resolved = resolveDayIntervals(new Date(startedAt), daySnapshot.schedule, startedAt);
+      const activeInterval = getActiveStudyInterval(resolved, startedAt);
+      if (!activeInterval) {
+        setStudyIntervalError(daySnapshot.schedule.off
+          ? "Today is marked as a day off. You can start practice during your next scheduled interval."
+          : "You are outside today's scheduled study intervals. You can start practice when the next interval begins.");
+        return;
+      }
+      lastInteractionAtRef.current = startedAt;
+      pendingWarningRef.current = null;
+      setPendingWarning(null);
+      setNow(startedAt);
+      setSession({
+        ...setup,
+        sessionKind: "practice",
+        phase: "active",
+        startedAt,
+        // The scheduled boundary takes precedence over the chosen session duration.
+        endsAt: getPracticeSessionEndAt(startedAt, startedAt + setup.duration * 60_000, activeInterval.endAt),
+        endedAt: null,
+        feedbackDeadlineAt: getFeedbackDeadlineAt(new Date(startedAt), daySnapshot.schedule, daySnapshot.feedbackGraceHours ?? 6) ?? undefined,
+        questionNumber: setup.startingQuestion,
+        questionNumberText: String(setup.startingQuestion),
+        questionElapsedMs: 0,
+        questionStartedAt: null,
+        questionTimesMs: {},
+        longQuestionPromptedNumbers: [],
+        feedback: {},
+        record: null,
+      });
+    } catch (error) {
+      setStudyIntervalError(error instanceof Error ? error.message : "Could not check today's Study Interval.");
+    } finally {
+      setIsStartingSession(false);
+    }
   }
 
   function toggleStopwatch() {
@@ -1265,7 +1457,6 @@ function App() {
     const feedback = session?.feedback[questionNumber];
     if (!session || !feedback) throw new Error("The attempt is no longer available.");
     // Existing-card use remains a reference to an already-persisted card.
-    await recordQuestionSeen(card.id, authUser?.id);
     updateFeedbackForQuestion(questionNumber, (current) => ({
       ...current,
       attemptId: current.attemptId ?? globalThis.crypto.randomUUID(),
@@ -1315,15 +1506,11 @@ function App() {
       attemptId,
       factDraft: undefined,
       linkedFactIds: Array.from(new Set([...(current.linkedFactIds ?? []), card.id])),
+      unlinkedFactIds: (current.unlinkedFactIds ?? []).filter((id) => id !== card.id),
     }));
 
-    // Existing questions can be linked now. For a draft question, linkedFactIds
-    // records the intended relationship and saveSession creates it atomically
-    // when it creates the question card.
+    // Link changes remain staged in feedback and are committed with the session.
     if (authUser) await queueImagesForUpload(authUser.id, [input.promptImageId, input.contentImageId].filter((id): id is string => Boolean(id)));
-    if (feedback.questionId) {
-      await linkQuestionAndFact(feedback.questionId, card.id, { userId: authUser?.id });
-    }
     await refreshCardData();
   }
 
@@ -1333,6 +1520,7 @@ function App() {
     updateFeedbackForQuestion(questionNumber, (current) => ({
       ...current,
       linkedFactIds: Array.from(new Set([...(current.linkedFactIds ?? []), card.id])),
+      unlinkedFactIds: (current.unlinkedFactIds ?? []).filter((id) => id !== card.id),
     }));
   }
 
@@ -1342,18 +1530,22 @@ function App() {
 
     // Remove only the relationship. The fact card remains in the independent
     // fact library and remains searchable.
-    if (feedback.questionId) {
-      await unlinkQuestionAndFact(feedback.questionId, factId);
-    }
     updateFeedbackForQuestion(questionNumber, (current) => ({
       ...current,
       linkedFactIds: (current.linkedFactIds ?? []).filter((id) => id !== factId),
+      unlinkedFactIds: Array.from(new Set([...(current.unlinkedFactIds ?? []), factId])),
     }));
     await refreshCardData();
   }
 
   async function saveSession() {
     if (!session) return;
+    if (session.sessionKind === "practice" && isFeedbackExpired(session.feedbackDeadlineAt, Date.now())) {
+      await discardExpiredPendingSession(session);
+      setSession(null);
+      setStudyIntervalError("The feedback deadline has passed. This unfinished practice session was discarded; independently saved fact cards were kept.");
+      return;
+    }
     const recordId = globalThis.crypto.randomUUID();
     const timestamp = new Date().toISOString();
     const timedQuestions = Object.entries(session.questionTimesMs)
@@ -1369,9 +1561,20 @@ function App() {
     const draftQuestions: QuestionCard[] = [];
     const draftFacts: FactCard[] = [];
     const draftLinks: QuestionFactLink[] = [];
+    const pendingUnlinks = timedQuestions.flatMap(({ questionNumber }) => {
+      const feedback = session.feedback[questionNumber];
+      if (!feedback?.questionId) return [];
+      return (feedback.unlinkedFactIds ?? []).map((factId) => ({
+        questionId: feedback.questionId as string,
+        factId,
+      }));
+    });
+    const pendingUnlinkKeys = new Set(
+      pendingUnlinks.map(({ questionId, factId }) => `${questionId}::${factId}`),
+    );
     const linkKeys = new Set(
       questionFactLinks
-        .filter((link) => !link.deletedAt)
+        .filter((link) => !link.deletedAt && !pendingUnlinkKeys.has(`${link.questionId}::${link.factId}`))
         .map((link) => `${link.questionId}::${link.factId}`),
     );
 
@@ -1501,7 +1704,7 @@ function App() {
     );
     const finalizedFactIds = new Set([
       ...questionFactLinks
-        .filter((link) => finalizedQuestionIds.has(link.questionId) && !link.deletedAt)
+        .filter((link) => finalizedQuestionIds.has(link.questionId) && !link.deletedAt && !pendingUnlinkKeys.has(`${link.questionId}::${link.factId}`))
         .map((link) => link.factId),
       ...draftLinks.filter((link) => finalizedQuestionIds.has(link.questionId)).map((link) => link.factId),
     ]);
@@ -1628,6 +1831,10 @@ function App() {
         "rw",
         [database.sessions, database.attempts, database.activeSession, database.questions, database.factCards, database.questionFactLinks],
         async () => {
+          // Re-check inside the same local transaction as the complete feedback write.
+          if (session.sessionKind === "practice" && isFeedbackExpired(session.feedbackDeadlineAt, Date.now())) {
+            throw new Error("The feedback deadline passed before the session could be committed.");
+          }
           await database.sessions.add(record);
           if (draftQuestions.length) await database.questions.bulkAdd(draftQuestions);
           if (draftFacts.length) await database.factCards.bulkAdd(draftFacts);
@@ -1642,6 +1849,17 @@ function App() {
                   updatedAt: timestamp,
                 });
               }
+            }
+          }
+          for (const { questionId, factId } of pendingUnlinks) {
+            const existingLink = await database.questionFactLinks.get([questionId, factId]);
+            if (existingLink && !existingLink.deletedAt) {
+              await database.questionFactLinks.put({
+                ...existingLink,
+                deletedAt: timestamp,
+                updatedAt: timestamp,
+                syncStatus: authUser ? "pending" : "local",
+              });
             }
           }
           if (draftLinks.length) await database.questionFactLinks.bulkPut(draftLinks);
@@ -1671,6 +1889,30 @@ function App() {
             await database.questions.put(updated);
             updatedQuestionCards.set(questionId, updated);
           }
+          const questionSeenCounts = new Map<string, number>();
+          attempts.forEach((attempt) => {
+            if (attempt.questionId) {
+              questionSeenCounts.set(attempt.questionId, (questionSeenCounts.get(attempt.questionId) ?? 0) + 1);
+            }
+          });
+          for (const [questionId, seenCount] of questionSeenCounts) {
+            const card = await database.questions.get(questionId);
+            if (!card) continue;
+            const updated: QuestionCard = {
+              ...card,
+              timesSeen: card.timesSeen + seenCount,
+              lastSeenAt: timestamp,
+              updatedAt: timestamp,
+              syncStatus: card.ownerUserId ? "pending" : "local",
+            };
+            await database.questions.put(updated);
+            updatedQuestionCards.set(questionId, updated);
+          }
+          if (session.sessionKind === "practice" && isFeedbackExpired(session.feedbackDeadlineAt, Date.now())) {
+            throw new Error("The feedback deadline passed before the session could be committed.");
+          }
+          record.feedbackSubmittedAt = new Date().toISOString();
+          await database.sessions.update(record.id, { feedbackSubmittedAt: record.feedbackSubmittedAt });
           await database.activeSession.delete("current");
         },
       );
@@ -1691,7 +1933,7 @@ function App() {
       // Everything below is post-commit housekeeping. A refresh, Drive or
       // cloud failure must not make a committed session look unsaved.
       try {
-        if (draftFacts.length || draftLinks.length) await refreshCardData();
+        if (draftFacts.length || draftLinks.length || pendingUnlinks.length) await refreshCardData();
       } catch (refreshError) {
         setPersistenceError(
           refreshError instanceof Error ? refreshError.message : "Cards were saved, but the view could not refresh.",
@@ -1725,9 +1967,55 @@ function App() {
   }
 
   async function resumeRecoveredSession() {
-    if (!recoveryCandidate) return;
+    if (!recoveryCandidate || !authUser) return;
     const resumedAt = Date.now();
-    const recovered = recoverSessionSnapshot(recoveryCandidate, resumedAt);
+    let candidate = recoveryCandidate;
+    const daySnapshot = candidate.session.sessionKind === "practice"
+      ? await getOrCreateStudyDaySnapshot(authUser.id, new Date(candidate.session.startedAt))
+      : null;
+    if (candidate.session.sessionKind === "practice") {
+      const deadlineAt = daySnapshot
+        ? getFeedbackDeadlineAt(new Date(candidate.session.startedAt), daySnapshot.schedule, daySnapshot.feedbackGraceHours ?? 6)
+        : null;
+      if (isFeedbackExpired(deadlineAt, resumedAt)) {
+        await discardExpiredPendingSession(candidate.session);
+        setRecoveryCandidate(null);
+        setStudyIntervalError("The feedback deadline has passed. The unfinished practice session was discarded. Independently saved fact cards were kept.");
+        return;
+      }
+      candidate = {
+        ...candidate,
+        session: { ...candidate.session, feedbackDeadlineAt: deadlineAt ?? undefined },
+      };
+    }
+    if (candidate.session.sessionKind === "practice" && candidate.session.phase === "active") {
+      const intervals = daySnapshot
+        ? resolveDayIntervals(new Date(candidate.session.startedAt), daySnapshot.schedule, candidate.session.startedAt)
+        : [];
+      const containingInterval = intervals.find((interval) =>
+        candidate.session.startedAt >= interval.startAt && candidate.session.startedAt < interval.endAt
+      );
+      if (containingInterval) {
+        candidate = {
+          ...candidate,
+          session: {
+            ...candidate.session,
+            endsAt: getPracticeSessionEndAt(candidate.session.startedAt, candidate.session.endsAt, containingInterval.endAt),
+          },
+        };
+      } else {
+        // A legacy/recovered practice session that did not begin in an allowed
+        // interval is ended at its start rather than being allowed to continue.
+        candidate = {
+          ...candidate,
+          session: {
+            ...candidate.session,
+            endsAt: getPracticeSessionEndAt(candidate.session.startedAt, candidate.session.endsAt, null),
+          },
+        };
+      }
+    }
+    const recovered = recoverSessionSnapshot(candidate, resumedAt);
     lastInteractionAtRef.current = recovered.lastInteractionAt;
     pendingWarningRef.current = recovered.pendingWarning;
     setPendingWarning(recovered.pendingWarning);
@@ -1987,6 +2275,7 @@ function App() {
     return (
       <SessionFeedbackScreen
         session={session}
+        feedbackDeadlineAt={session.feedbackDeadlineAt}
         userId={authUser.id}
         onImageUploadComplete={() => { if (authUser) void performSync(authUser); }}
         persistenceError={persistenceError}
@@ -2033,163 +2322,199 @@ function App() {
     );
   }
 
-  return (
-    <main className="setup-shell">
-      <section className="setup-card" aria-labelledby="app-title">
-        <p className="eyebrow">JEE PRACTICE</p>
-        <h1 id="app-title">Set up your session.</h1>
-        <p className="intro">
-          Choose what you’re practicing. Your session opens in a landscape-style
-          view.
-        </p>
+  const syllabusChapters = jeeSyllabus.subjects.flatMap((subject) => subject.chapters);
+  const dayOffDates = new Set(
+    studyDaySnapshots
+      .filter((snapshot) => snapshot.schedule.off)
+      .map((snapshot) => snapshot.dateKey),
+  );
+  const todayKey = new Date().toLocaleDateString();
+  const todaySessions = savedSessions.filter((record) =>
+    new Date(record.endedAt).toLocaleDateString() === todayKey &&
+    record.sessionKind !== "question_revision"
+  );
 
-        <section className="home-sync-card" aria-label="Sync status">
-          <button type="button" className="home-sync-open" onClick={() => setActiveTab("sync")}>
-            <span className="home-sync-icon" aria-hidden="true">↻</span>
-            <span className="home-sync-copy">
-              <strong>{!authUser ? "Back up your practice" : syncStatus === "syncing" ? "Syncing your data…" : syncStatus === "error" ? "Sync needs attention" : pendingPhotoCount > 0 ? "Photos waiting for backup" : syncStatus === "synced" ? "Everything is backed up" : "Check your backup"}</strong>
-              <span>{!authUser ? "See what stays on this device and how to back it up" : pendingPhotoCount > 0 ? `${pendingPhotoCount} photo${pendingPhotoCount === 1 ? "" : "s"} waiting · View sync details` : "View sessions, cards and photo backup"}</span>
-            </span>
-            <span className="home-sync-chevron" aria-hidden="true">›</span>
-          </button>
+  return (
+    <main className="setup-shell measure-home measure-screen-enter">
+      <section className="setup-card measure-home-card" aria-labelledby="app-title">
+        <section className="measure-utility-bar" aria-label="Account, backup and today's study schedule">
+          <div className="measure-utility-topline">
+            <button type="button" className="measure-utility-sync" onClick={() => setActiveTab("sync")}>
+              <span className={`measure-sync-indicator is-${syncStatus}`} aria-hidden="true" />
+              <span>{!authUser ? "Local only" : syncStatus === "syncing" ? "Syncing" : syncStatus === "error" ? "Sync issue" : pendingPhotoCount > 0 ? `${pendingPhotoCount} pending` : syncStatus === "synced" ? "Backed up" : "Backup status"}</span>
+              <span aria-hidden="true">↗</span>
+            </button>
+            <div className="measure-utility-account">
+              <span title={authUser?.email ?? "Not signed in"}>{authUser?.email ?? "Not signed in"}</span>
+              {authUser ? (
+                <button type="button" onClick={() => void signOut()} disabled={isSubmittingAuth}>Sign out</button>
+              ) : (
+                <button type="button" onClick={() => document.getElementById("measure-account")?.scrollIntoView({ behavior: "smooth", block: "center" })}>Sign in</button>
+              )}
+            </div>
+          </div>
+          <StudyIntervalPanel userId={authUser.id} sessions={savedSessions} />
         </section>
-        <AccountPanel
-          configured={supabaseConfigured}
-          email={authUser?.email}
-          authMessage={authMessage}
-          authError={authError}
-          isSubmittingAuth={isSubmittingAuth}
-          unassignedSessionCount={unassignedSessionCount}
-          unassignedCardCount={unassignedCardCount}
-          onGoogleSignIn={() => void signInWithGoogle()}
-          onSignOut={() => void signOut()}
-          onImportLocalSessions={() => void importLocalSessions()}
+
+        <StatSection
+          sessions={savedSessions}
+          chapters={syllabusChapters}
+          chapterThresholds={chapterThresholds}
+          dayOffDates={dayOffDates}
+          now={Date.now()}
+          totalQuestionsPracticed={savedSessions.reduce(
+            (total, record) => total + record.rightCount + record.wrongCount + record.couldntSolveCount,
+            0,
+          )}
+          factsCount={factCards.filter((card) => !card.deletedAt).length}
         />
 
+        <section className="measure-create-card" aria-labelledby="measure-create-title">
+          <div>
+            <p className="measure-overline">READY WHEN YOU ARE</p>
+            <h2 id="measure-create-title">Start a new<br />practice session</h2>
+            <p>Choose a subject, chapter and time. Pick up where your next study interval allows.</p>
+          </div>
+          <form className="setup-form" onSubmit={startSession}>
+            {studyIntervalError && <p className="database-error" role="alert">{studyIntervalError}</p>}
+            <SearchSelect
+              label="Subject"
+              value={setup.subjectId}
+              options={jeeSyllabus.subjects.map((subject) => ({ id: subject.id, label: subject.name }))}
+              placeholder="Search subjects"
+              emptyMessage="No subjects match."
+              onChange={(subjectId) => setSetup((current) => ({
+                ...current, subjectId: subjectId as SyllabusSubjectId, chapterId: "",
+              }))}
+            />
+            <SearchSelect
+              label="Chapter"
+              value={setup.chapterId}
+              options={setupSubject?.chapters.map((chapter) => ({
+                id: chapter.id, label: chapter.name, detail: `Unit ${chapter.unit}`,
+              })) ?? []}
+              placeholder="Search chapters"
+              emptyMessage="No chapters match. Try another search."
+              onChange={(chapterId) => updateSetup("chapterId", chapterId)}
+            />
+            <fieldset className="duration-field">
+              <legend>Duration</legend>
+              <div className="duration-options">
+                {DURATIONS.map((duration) => (
+                  <button
+                    className={setup.duration === duration ? "duration-option selected" : "duration-option"}
+                    key={duration}
+                    type="button"
+                    aria-pressed={setup.duration === duration}
+                    onClick={() => updateSetup("duration", duration)}
+                  >
+                    {duration} min
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+            <label>
+              Starting question number
+              <input
+                type="number" min="1" step="1" value={setup.startingQuestion}
+                onChange={(event) => updateSetup(
+                  "startingQuestion",
+                  event.target.value === "" ? 0 : Number(event.target.value),
+                )}
+                required
+              />
+            </label>
+            <button
+              className="start-button" type="submit"
+              disabled={!setup.chapterId || setup.startingQuestion < 1 || isStartingSession}
+            >
+              {isStartingSession ? "Checking schedule…" : "Start session"}
+              <span aria-hidden="true">→</span>
+            </button>
+          </form>
+        </section>
+
+        {!authUser && (
+          <div id="measure-account">
+            <AccountPanel
+              configured={supabaseConfigured}
+              email={undefined}
+              authMessage={authMessage}
+              authError={authError}
+              isSubmittingAuth={isSubmittingAuth}
+              unassignedSessionCount={unassignedSessionCount}
+              unassignedCardCount={unassignedCardCount}
+              onGoogleSignIn={() => void signInWithGoogle()}
+              onSignOut={() => void signOut()}
+              onImportLocalSessions={() => void importLocalSessions()}
+            />
+          </div>
+        )}
         <p className="storage-note">
           {authUser
             ? "Sessions are stored locally first and synced securely when online."
             : "Sessions are saved on this device. Sign in to enable cloud backup and sync."}
         </p>
-        {persistenceError && (
-          <p className="database-error" role="alert">
-            {persistenceError}
-          </p>
-        )}
-        {databaseError && (
-          <p className="database-error" role="alert">
-            {databaseError}
-          </p>
-        )}
+        {persistenceError && <p className="database-error" role="alert">{persistenceError}</p>}
+        {databaseError && <p className="database-error" role="alert">{databaseError}</p>}
 
-        <form className="setup-form" onSubmit={startSession}>
-          <SearchSelect
-            label="Subject"
-            value={setup.subjectId}
-            options={jeeSyllabus.subjects.map((subject) => ({
-              id: subject.id,
-              label: subject.name,
-            }))}
-            placeholder="Search subjects"
-            emptyMessage="No subjects match."
-            onChange={(subjectId) =>
-              setSetup((current) => ({
-                ...current,
-                subjectId: subjectId as SyllabusSubjectId,
-                chapterId: "",
-              }))
-            }
-          />
-
-          <SearchSelect
-            label="Chapter"
-            value={setup.chapterId}
-            options={
-              setupSubject?.chapters.map((chapter) => ({
-                id: chapter.id,
-                label: chapter.name,
-                detail: `Unit ${chapter.unit}`,
-              })) ?? []
-            }
-            placeholder="Search chapters"
-            emptyMessage="No chapters match. Try another search."
-            onChange={(chapterId) => updateSetup("chapterId", chapterId)}
-          />
-
-          <fieldset className="duration-field">
-            <legend>Duration</legend>
-            <div className="duration-options">
-              {DURATIONS.map((duration) => (
-                <button
-                  className={
-                    setup.duration === duration ? "duration-option selected" : "duration-option"
-                  }
-                  key={duration}
-                  type="button"
-                  aria-pressed={setup.duration === duration}
-                  onClick={() => updateSetup("duration", duration)}
-                >
-                  {duration} min
-                </button>
-              ))}
-            </div>
-          </fieldset>
-
-          <label>
-            Starting question number
-            <input
-              type="number"
-              min="1"
-              step="1"
-              value={setup.startingQuestion}
-              onChange={(event) =>
-                updateSetup(
-                  "startingQuestion",
-                  event.target.value === "" ? 0 : Number(event.target.value),
-                )
-              }
-              required
-            />
-          </label>
-
-          <button
-            className="start-button"
-            type="submit"
-            disabled={!setup.chapterId || setup.startingQuestion < 1}
-          >
-            Start session
-          </button>
-        </form>
-
-        <section
-          className="saved-sessions"
-          aria-labelledby="saved-sessions-title"
-        >
-          <h2 id="saved-sessions-title">Recent sessions</h2>
+        <section className="saved-sessions measure-today-history" aria-labelledby="saved-sessions-title">
+          <div className="measure-section-heading">
+            <div><p className="measure-overline">YOUR DAY</p><h2 id="saved-sessions-title">Today's practice history</h2></div>
+            <button type="button" onClick={() => setActiveTab("history")}>See all <span aria-hidden="true">›</span></button>
+          </div>
           {isLoadingSessions ? (
             <p className="history-empty">Loading saved sessions…</p>
-          ) : savedSessions.length === 0 ? (
-            <p className="history-empty">Your saved sessions will appear here.</p>
+          ) : todaySessions.length === 0 ? (
+            <p className="history-empty">Your completed sessions for today will appear here.</p>
           ) : (
             <ul>
-              {savedSessions.slice(0, 5).map((record) => {
+              {todaySessions.slice(0, 4).map((record) => {
                 const questionCount =
-                  record.rightCount +
-                  record.wrongCount +
-                  record.couldntSolveCount;
+                  record.rightCount + record.wrongCount + record.couldntSolveCount;
+                const accuracy =
+                  questionCount > 0
+                    ? Math.round((record.rightCount / questionCount) * 100)
+                    : null;
+                const averageSeconds =
+                  record.avgTimePerQuestionMs === null
+                    ? null
+                    : Math.round(record.avgTimePerQuestionMs / 1000);
+                const averageTime =
+                  averageSeconds === null
+                    ? "—"
+                    : `${Math.floor(averageSeconds / 60)}:${String(averageSeconds % 60).padStart(2, "0")}`;
+                const activeMinutes = Math.round(record.activeTimeMs / 60000);
+                const startTime = new Date(record.startedAt).toLocaleTimeString([], {
+                  hour: "numeric",
+                  minute: "2-digit",
+                });
+                const endTime = new Date(record.endedAt).toLocaleTimeString([], {
+                  hour: "numeric",
+                  minute: "2-digit",
+                });
                 return (
-                  <li key={record.id}>
-                    <div className="history-session-title">
-                      <strong>{record.chapter}</strong>
-                      <span>
-                        {record.subject} ·{" "}
-                        {new Date(record.endedAt).toLocaleDateString()}
-                      </span>
+                  <li className="measure-history-row" key={record.id}>
+                    <div className="measure-history-subject">
+                      <strong>{record.subject}</strong>
+                      <span className="measure-history-chapter">{record.chapter}</span>
+                      <span className="measure-history-planned">{record.plannedDurationMinutes} min planned</span>
                     </div>
-                    <div className="history-session-stats">
-                      <span>{questionCount} timed</span>
-                      <span>{record.rightCount} right</span>
-                      <span>{formatStopwatch(record.activeTimeMs)} active</span>
+                    <div className="measure-history-usage">
+                      <span className="measure-history-used">{activeMinutes > 0 ? `${activeMinutes} min` : "under 1 min"}</span>
+                      <strong>{questionCount}</strong>
+                      <span className="measure-history-label">total attempt</span>
+                    </div>
+                    <div className="measure-history-metric">
+                      <strong>{accuracy === null ? "—" : `${accuracy}%`}</strong>
+                      <span className="measure-history-label">Accuracy</span>
+                    </div>
+                    <div className="measure-history-metric">
+                      <strong>{averageTime}</strong>
+                      <span className="measure-history-label">avg time per question</span>
+                    </div>
+                    <div className="measure-history-times">
+                      <span>{startTime} – {endTime}</span>
                     </div>
                   </li>
                 );

@@ -1,0 +1,29 @@
+@keyframes measure-screen-enter {
+  from { opacity: 0; transform: translate3d(0, 8px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes measure-sheet-enter {
+  from { opacity: 0; transform: translate3d(0, 18px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.measure-screen-enter { animation: measure-screen-enter var(--measure-motion-screen) var(--measure-ease) both; }
+.measure-sheet-enter { animation: measure-sheet-enter 320ms var(--measure-ease) both; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
+
+.measure-home button, .measure-create-card input, .measure-create-card .search-select-control > input {
+  transition: background-color var(--measure-motion-control) var(--measure-ease),
+    border-color var(--measure-motion-control) var(--measure-ease),
+    color var(--measure-motion-control) var(--measure-ease),
+    transform var(--measure-motion-fast) var(--measure-ease);
+}
+.measure-home button:active { transform: scale(.985); }
+.study-schedule-screen { animation: measure-screen-enter 260ms var(--measure-ease) both; }
+.study-copy-overlay { animation: measure-screen-enter 180ms ease both; }
+.study-copy-sheet { animation: measure-sheet-enter 300ms var(--measure-ease) both; }

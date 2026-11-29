@@ -2,6 +2,7 @@ import type { User } from "@supabase/supabase-js";
 import {
   database,
   type AttemptRecord,
+  type ChapterThresholdRecord,
   type LocalImageRecord,
   type SessionRecord,
 } from "./database";
@@ -12,6 +13,7 @@ import type {
   QuestionFactLink,
 } from "./features/cards/types";
 import { supabase } from "./supabase";
+import { syncStudySchedule } from "./features/study-interval/studyIntervalRepository";
 
 const LOCAL_CLOUD_CACHE_LIMIT = 50;
 
@@ -25,6 +27,7 @@ type CloudSession = {
   syllabus_exam: string | null;
   started_at: string;
   ended_at: string;
+  feedback_submitted_at: string | null;
   planned_duration_minutes: number;
   status: "completed" | "ended_early";
   session_kind: "practice" | "question_revision";
@@ -177,6 +180,39 @@ function fromCloudImage(row: CloudImage): LocalImageRecord {
   };
 }
 
+type CloudChapterThreshold = {
+  id: string;
+  user_id: string;
+  chapter_id: string;
+  threshold: number;
+  updated_at: string;
+};
+
+function toCloudChapterThreshold(
+  record: ChapterThresholdRecord,
+): CloudChapterThreshold {
+  return {
+    id: record.id,
+    user_id: record.ownerUserId,
+    chapter_id: record.chapterId,
+    threshold: record.threshold,
+    updated_at: record.updatedAt,
+  };
+}
+
+function fromCloudChapterThreshold(
+  row: CloudChapterThreshold,
+): ChapterThresholdRecord {
+  return {
+    id: row.id,
+    ownerUserId: row.user_id,
+    chapterId: row.chapter_id,
+    threshold: row.threshold,
+    updatedAt: row.updated_at,
+    syncStatus: "synced",
+  };
+}
+
 type CloudCardTable =
   | "attempts"
   | "questions"
@@ -240,6 +276,7 @@ function toCloudSession(
     syllabus_exam: record.syllabusExam ?? null,
     started_at: record.startedAt,
     ended_at: record.endedAt,
+    feedback_submitted_at: record.feedbackSubmittedAt ?? null,
     planned_duration_minutes: record.plannedDurationMinutes,
     status: record.status,
     session_kind: record.sessionKind ?? "practice",
@@ -270,6 +307,7 @@ function fromCloudSession(
     syllabusExam: row.syllabus_exam ?? undefined,
     startedAt: row.started_at,
     endedAt: row.ended_at,
+    ...(row.feedback_submitted_at ? { feedbackSubmittedAt: row.feedback_submitted_at } : {}),
     plannedDurationMinutes: row.planned_duration_minutes,
     status: row.status,
     sessionKind: row.session_kind ?? "practice",
@@ -732,7 +770,52 @@ export async function syncAccountSessions(
   onFactCardProgress?: (card: FactCard, status: "syncing" | "synced") => void,
 ): Promise<SessionRecord[]> {
   const client = requireSupabase();
+  // The schedule is reconciled separately; offline failures leave its local copy intact.
+  await syncStudySchedule(user.id);
   const unresolvedImageIds = await syncPendingImages(user.id);
+
+  // Chapter thresholds are independent of sessions and cards. Push local
+  // pending thresholds first, then pull the cloud version down so the
+  // home screen can compute syllabus coverage from the latest values.
+  const pendingThresholds = await database.chapterThresholds
+    .where("ownerUserId")
+    .equals(user.id)
+    .filter((row: ChapterThresholdRecord) => row.syncStatus !== "synced")
+    .toArray();
+  for (const threshold of pendingThresholds) {
+    const { error } = await client
+      .from("chapter_thresholds")
+      .upsert(
+        { ...toCloudChapterThreshold(threshold), user_id: user.id },
+        { onConflict: "id" },
+      );
+    if (error) throw new Error(`Could not sync a chapter threshold: ${error.message}`);
+    await database.chapterThresholds.update(threshold.id, {
+      syncStatus: "synced",
+    });
+  }
+  const cloudThresholds = await client
+    .from("chapter_thresholds")
+    .select("id,user_id,chapter_id,threshold,updated_at")
+    .eq("user_id", user.id);
+  if (cloudThresholds.error) {
+    throw new Error(`Could not load chapter thresholds: ${cloudThresholds.error.message}`);
+  }
+  const pulledThresholds = (cloudThresholds.data ?? []).map(fromCloudChapterThreshold);
+  if (pulledThresholds.length > 0) {
+    await database.transaction("rw", database.chapterThresholds, async () => {
+      const localRows = await database.chapterThresholds.bulkGet(
+        pulledThresholds.map((row) => row.id),
+      );
+      await database.chapterThresholds.bulkPut(
+        pulledThresholds.filter(
+          (_, index) =>
+            !localRows[index] || localRows[index].syncStatus === "synced",
+        ),
+      );
+    });
+  }
+
   await syncPendingCards(user.id, unresolvedImageIds, onFactCardProgress);
   const localRecords = await database.sessions.toArray();
   const pendingRecords = localRecords.filter(
@@ -756,6 +839,13 @@ export async function syncAccountSessions(
     });
     if (error) {
       throw new Error(`Could not sync a session: ${error.message}`);
+    }
+    if (record.feedbackSubmittedAt) {
+      const { error: timestampError } = await client.from("sessions")
+        .update({ feedback_submitted_at: record.feedbackSubmittedAt })
+        .eq("id", record.id)
+        .eq("user_id", user.id);
+      if (timestampError) throw new Error(`Could not sync the feedback submission timestamp: ${timestampError.message}`);
     }
     await database.sessions.update(record.id, { syncStatus: "synced" });
     onSessionProgress?.({ ...record, syncStatus: "synced" }, "synced");
@@ -799,7 +889,7 @@ export async function syncAccountSessions(
   const { data: sessionData, error: sessionError } = await client
     .from("sessions")
     .select(
-      "id,user_id,subject_id,subject_name,chapter_id,chapter_name,syllabus_exam,started_at,ended_at,planned_duration_minutes,status,session_kind,right_count,wrong_count,couldnt_solve_count,timed_question_count,active_time_ms,avg_time_per_question_ms",
+      "id,user_id,subject_id,subject_name,chapter_id,chapter_name,syllabus_exam,started_at,ended_at,feedback_submitted_at,planned_duration_minutes,status,session_kind,right_count,wrong_count,couldnt_solve_count,timed_question_count,active_time_ms,avg_time_per_question_ms",
     )
     .eq("user_id", user.id)
     .order("started_at", { ascending: false })

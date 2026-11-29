@@ -1195,3 +1195,192 @@ The earlier crop editor relied on a zoomed canvas with direct drag and pinch ges
 - The component uses Pointer Events for drag/pinch, explicit crop handles, aspect presets, and canvas-based JPEG export.
 - This is an initial implementation and has **not yet been build-verified or tested on a physical mobile device**. In particular, verify touch pointer capture, handle resizing, pinch midpoint behavior, rotated images, and pixel-accurate export before considering it complete.
 - Do not merge to `main` until the user has tested it on mobile and approved the result.
+
+
+## 17.9 Study Interval feature — research findings and implementation handoff (25 November 2026)
+
+### Current product understanding
+
+The Study Interval feature is the next focused Phase 1 feature. Its purpose is to represent the student's available study time as a recurring weekly schedule. It is a study-availability system, not a revision timetable and not a revision-session generator.
+
+The following product behaviour is already established in Section 5 and remains authoritative:
+
+- Each weekday is either **OFF** or has one or more study intervals.
+- OFF days have no intervals; study activity must not be started and no study time may be recorded on those days.
+- Intervals represent all study availability, including normal question practice and future revision activities. They are not reserved exclusively for Measure-generated revision.
+- The weekly schedule is the source of truth.
+- The schedule applicable to a calendar day is established at the start of that day and remains fixed for the rest of that day. Editing the recurring weekly schedule during the day affects the next calendar day, not the current one.
+- Past days and their actual activity records must never be rewritten by later schedule edits.
+- The application identifies intervals as passed, active, or upcoming.
+- User-triggered plan refresh and revision-time allocation are separate later planning concerns; do not silently add them to this focused Study Interval feature.
+
+Example of a weekday with multiple intervals: 08:00–12:00, 13:00–18:00, and 19:00–23:00.
+
+### Findings from the initial technical review
+
+The current product notes identify no existing weekly schedule model or Study Interval UI. The feature therefore needs a new settings/data model and time-aware application logic. This is a preliminary repository-level finding, not a substitute for inspecting the current `phase-1` source tree and Supabase migrations immediately before implementation.
+
+The project uses React, TypeScript, Vite, Dexie/IndexedDB and Supabase. The expected implementation responsibilities are:
+
+1. Persist the authenticated user's recurring weekly schedule in Supabase.
+2. Enforce owner isolation with Supabase row-level security.
+3. Provide a central schedule/domain service so Home, practice and other screens do not independently interpret intervals.
+4. Resolve the applicable weekday schedule and derive passed/active/upcoming interval state using a consistent local-time policy.
+5. Cache the current day's resolved schedule locally if required for offline use, while keeping Supabase as the authoritative source and avoiding unsafe stale-write overwrites.
+6. Integrate study-activity eligibility without breaking the distinct lifecycle rules for normal practice, question revision and fact revision.
+
+### Data-model direction — proposal, not yet approved
+
+Do not create migrations until the current schema, existing user settings patterns, sync approach and mockups have been reviewed.
+
+A reasonable starting design is a user-owned weekly schedule with one or more interval rows per weekday, or a user-owned schedule document with validated weekday/interval entries. Choose between relational rows and a structured document based on the repository's existing conventions and the need for atomic edits/querying. Store weekday and local wall-clock start/end times as schedule values; do not treat recurring local times as fixed UTC instants.
+
+Schedule changes must preserve the agreed "today stays fixed; changes take effect tomorrow" rule. Investigate a versioned schedule/effective-date approach or an equivalent daily snapshot/resolution mechanism. Do not create permanent daily schedule copies without demonstrating that they are needed. The chosen implementation must also define what happens when a schedule is edited offline and later synced, and must not allow an old cached version to overwrite a newer cloud version silently.
+
+All schedule records must be scoped to the exact authenticated Supabase user ID. RLS must prevent cross-account reads and writes. Saving a complete weekly configuration should be atomic so a partial save cannot leave an inconsistent schedule.
+
+### Central logic direction — proposal
+
+Keep schedule interpretation in a shared domain/service module rather than duplicating date/time calculations in components. The service should expose clear operations equivalent to:
+
+- Resolve the schedule applicable to a given local calendar date.
+- Find the current interval and classify intervals as passed, active or upcoming.
+- Calculate remaining study availability for the day.
+- Determine whether a new study activity may be started at a given time.
+
+These are conceptual responsibilities, not prescribed function names or a commitment to a particular API. Use one documented timezone/day-boundary policy throughout the app. Verify browser/device timezone behaviour and midnight transitions before implementation; the product direction is local-calendar-day based, but authoritative timezone persistence and travel/timezone-change semantics still need a decision.
+
+### Open product decisions — do not guess
+
+The following were identified during the initial design discussion and must be resolved with the owner before implementation if they affect behaviour:
+
+1. **Overnight intervals:** Initial recommendation is to require each interval to start and end within the same calendar day. Confirm with the owner.
+2. **Overlapping intervals:** Initial recommendation is to reject overlaps and require valid start-before-end intervals. Confirm whether adjacent intervals are allowed (they should normally be).
+3. **Activity crossing an interval boundary:** Decide whether an already-running practice/revision activity may continue past the interval end, or whether the boundary blocks/ends it. Do not infer this from the OFF-day rule.
+4. **Timezone changes:** Confirm how schedules should behave if the device timezone changes, including travel and daylight-saving transitions where relevant. The schedule should use local wall-clock intent, but the authoritative timezone strategy is not yet settled.
+5. **Day-start resolution and offline edits:** Confirm how the app establishes the day's fixed schedule after midnight when offline, and how later cloud reconciliation handles edits made on multiple devices.
+
+### UI/design dependency
+
+The owner has prepared design mockups and will provide them before implementation. The interval representation is expected to be understandable from the existing mockup; the configuration screen design is not yet settled.
+
+- Wait for the owner's mockups before designing or implementing the configuration screen.
+- Review the actual references against the product rules above. Do not invent a new visual direction or assume the configuration interaction.
+- Ask only about genuine conflicts or missing behaviour after reviewing the mockups.
+- Design for mobile compatibility as part of the feature, but do not start the wider application UI redesign as a prerequisite.
+- Keep the configuration workflow low-friction and do not expose technical implementation details to the student.
+
+### Future-agent implementation instructions
+
+When continuing this task:
+
+1. Start by confirming the active branch is `phase-1`, inspect its current HEAD and working tree, and fetch the latest `phase-1` source. Do not assume older branch names or handoff SHAs remain current.
+2. Read this document's Sections 5, 16.10 and 17.9, plus the owner's supplied mockups. Section 5 is the authoritative product requirement; this section records the implementation handoff and unresolved decisions.
+3. Inspect the current Supabase migrations/schema, RLS policies, user settings patterns, Dexie schema and app sync architecture before proposing or writing a migration. Determine whether any schedule-related tables or partial implementation have appeared since this note.
+4. Trace how the app currently determines the user's date/time, handles midnight, stores local preferences and gates session starts. Reuse existing conventions where sound.
+5. Review the mockups first. Confirm only the open decisions that materially affect correctness; do not broaden the work into revision allocation, adaptive scheduling, analytics, or the full UI redesign.
+6. Implement the recurring schedule, secure persistence, local/offline handling and shared interval interpretation as one focused feature. Keep the current-day schedule stable after a schedule edit, and preserve historical activity.
+7. Ensure OFF-day and interval eligibility checks are applied consistently to all relevant study-start paths. Do not break normal-practice interruption/feedback rules or the separate question/fact revision lifecycles.
+8. Add automated tests for weekday mapping, OFF days, multiple intervals, interval boundaries, overlap/invalid-time validation, schedule version/effective-date behaviour, timezone/day rollover, owner isolation and offline reconciliation. Add UI tests for configuration and mobile layouts where the current test setup supports them.
+9. Run the repository's test suite, TypeScript check and production build. Report exact results; do not claim end-to-end correctness from a build alone.
+10. Test in the browser, including mobile-sized layouts, schedule edits during the day, reload/offline behaviour, account switching and the next-midnight transition. Verify that a second account cannot read or alter the first account's schedule.
+11. Keep the change on `phase-1`. Do not merge into `main` or deploy without the owner's explicit approval. Update this document with actual schema, migration, implementation, test and verification results after the feature is completed.
+
+### Scope boundary and Phase 1 status
+
+Study Interval configuration and interpretation are the remaining focused feature identified before the wider UI redesign. The wider UI redesign and mobile compatibility remain pending. Final regression testing and production verification are also required before declaring Phase 1 complete.
+
+Do not treat the following as part of this Study Interval implementation unless separately approved: revision allocation percentages, question/fact time splitting, automatic daily revision-plan generation, adaptive question/fact selection, or analytics expansion.
+
+No Supabase migration, backend implementation, UI implementation or test completion is claimed by this research note. This section records the current understanding, proposed technical direction and handoff instructions only.
+
+
+### Step 2 implementation status — recurring schedule persistence
+
+**Implemented on `phase-1` (25 November 2026):**
+- Dexie schema v10 adds `weeklySchedules` and `studyDaySnapshots`.
+- Weekly schedules are keyed by the authenticated user ID and stored locally first with a pending/synced state.
+- Each daily snapshot is keyed by account ID plus local calendar date. The first snapshot captured for a date is immutable; later recurring-schedule edits do not rewrite it.
+- Snapshot records preserve the weekday's OFF flag, intervals, capture timestamp and device timezone identifier.
+- The Supabase migration `20261125120000_weekly_study_schedules.sql` creates one recurring schedule row per authenticated account, with select/insert/update/delete RLS policies.
+- Account sync reconciles the local schedule with the cloud row. The newer timestamp wins; failed network/schema operations leave the local copy available for retry.
+- README setup instructions now include the migration.
+
+**Scope/verification notes:**
+- The schedule editor and Home timeline are not yet connected to these records.
+- No practice-start gating or session cutoff is implemented by this persistence step.
+- Daily snapshots are device-local. A second device captures its own daily snapshot from the account's recurring schedule when it first resolves that date.
+- Timezone changes during a day and multi-device simultaneous edits are not fully serialized by a server-side compare-and-swap operation. The current reconciliation uses timestamps; this is a known limitation to address before claiming conflict-proof multi-device editing.
+- Automated tests cover schedule shape, OFF-day consistency, required intervals and overlap validation. Dexie migration/reload behavior and Supabase RLS must still be verified in the local app and Supabase project.
+- No Supabase migration has been applied to the live project from this repository change. The owner must run the new SQL migration in Supabase SQL Editor before cloud schedule sync can work.
+
+
+## Step 3 — weekly schedule editor and Home timeline
+
+Implemented on `phase-1`:
+
+- Added `StudyIntervalPanel` to the signed-in Home screen, above the backup status card.
+- Added a weekly editor for Monday–Sunday, with OFF days, multiple same-day intervals, 24-hour time inputs, and add/remove controls.
+- Schedule validation is enforced by the repository before local persistence: valid times, end after start, unique interval IDs, and no overlaps. Adjacent intervals remain valid.
+- Saving writes to IndexedDB first and then starts best-effort Supabase schedule sync. The panel also reconciles the account schedule when it loads.
+- The Home timeline reads the immutable local-day snapshot. Editing the recurring schedule after the snapshot has been created does not rewrite today's intervals.
+- Green timeline sections are positioned from the actual start/end timestamps of saved normal question-practice sessions. They are not cumulative fill; unused gaps remain visible between sessions.
+- Only saved normal question-practice sessions are represented and counted. Question-revision sessions are excluded. Since session records are created by the existing feedback-save flow, an unsubmitted session does not appear as committed practice activity.
+- The timeline refreshes its current-time marker every 30 seconds.
+
+Not yet implemented in Step 3:
+
+- Practice start is not yet blocked outside a scheduled interval.
+- An active practice session is not yet automatically ended at an interval boundary.
+- Feedback expiry/grace-period cleanup is not implemented.
+- The Home panel currently requires a signed-in account, consistent with the current app's authenticated Home flow.
+- Automated build/tests have not been run in this remote-edit workflow. Supabase migration and browser behavior still require local verification after the feature is complete.
+
+
+## Step 4 — enforce Study Intervals for normal question practice
+
+Implemented on `phase-1`:
+
+- Starting a normal question-practice session now requires a signed-in account and a captured schedule snapshot for the current local day.
+- A session can start only when the current timestamp falls inside one of today's scheduled intervals. OFF days and gaps between intervals are blocked with an explanation on the setup screen.
+- The selected session duration is capped at the active interval's end. If the chosen duration would extend past the interval, the interval boundary wins.
+- The existing active-session timer checks the capped `endsAt` and transitions the session into the existing feedback phase at that exact timestamp. The existing `finishSessionAt` logic closes a running question timer at that same boundary.
+- Recovery re-reads the immutable snapshot for the session's original local date and re-applies the interval boundary before resuming. If a legacy/recovered normal-practice session did not start inside a valid interval, it is closed at its start rather than allowed to continue outside the schedule.
+- Question-revision session behavior has not been changed. Fact revision is also untouched.
+- Added unit coverage for the shared practice-session cutoff calculation.
+
+Important scope boundary:
+
+- This step does not yet implement a feedback grace period, pending-feedback expiry, or discard cleanup. Feedback remains available through the existing flow until Step 5 adds the configurable deadline.
+- A user who has not configured a weekly schedule must configure one before starting normal practice.
+- The app uses the device's local date/time and the previously captured local-day snapshot. Device clock tampering and cross-device snapshot serialization remain out of scope.
+- Tests/build have not been executed in this remote-edit workflow; local browser testing and Supabase migration verification remain pending.
+
+
+Step 4 follow-up correctness fix:
+
+- The first Home visit of a local calendar day now captures an OFF snapshot even when no weekly schedule exists yet. Creating the first schedule later that day therefore does not retroactively open today's intervals; the schedule becomes active on the next local day. This preserves the "day is fixed once it starts" rule.
+
+
+## Step 5 — normal-practice feedback deadline and expiry
+
+Implemented on `phase-1`:
+
+- Added an account-level feedback grace setting in the Study Interval editor: **2, 6 or 12 hours**. The default for existing/new schedules is **6 hours**.
+- The selected grace period is copied into the immutable local daily schedule snapshot. Changing the recurring setting later does not change the deadline for a day whose snapshot already exists.
+- For a normal question-practice session, the deadline is calculated from the end of that day's **final scheduled interval**, plus the captured grace period. It is not calculated from the end of the individual practice session or the first interval.
+- The feedback screen displays the deadline. Feedback can be completed after study intervals close, but not after the deadline.
+- Submission checks the deadline before preparing the save and again inside the same IndexedDB transaction that writes the session, attempts, question-card updates and links. A session receives `feedbackSubmittedAt` inside that transaction; the UI moves to the summary only after the transaction successfully resolves. Photo upload and cloud sync are post-commit work and do not determine whether feedback was submitted.
+- Question-card seen counters and fact-link additions/removals made during feedback are staged and applied only in the successful feedback transaction. An expired session therefore does not leave a question-history increment or a partially applied fact link. Independently created fact cards remain first-class records.
+- The local submission timestamp is included in the cloud session metadata and synced separately from photo upload. The migration adds `sessions.feedback_submitted_at` and `weekly_study_schedules.feedback_grace_hours`.
+- On recovery, the app resolves the original day's frozen snapshot and deadline. Expired pending feedback is discarded instead of being offered for resume. While the feedback screen is open, a local timer enforces expiry even when offline or after the scheduled intervals have ended.
+- Expiry removes only the pending active-session snapshot. It does not delete independently saved fact cards or their images, and it does not create session, attempt, question-history or revision-planning records.
+- The policy applies only to normal question practice. Question revision and fact revision lifecycle behavior remains unchanged.
+
+### Verification status and limitations
+
+- Added unit tests for deadline calculation from the final interval, 2/6/12-hour grace values, OFF days, and the inclusive deadline boundary. GitHub Actions validation run `45577457057` on commit `08a95f52ee2daec2aa3430534b3ee5d7302d854f` passed: **7 test files / 56 tests**, TypeScript check, and production Vite build.
+- The new Supabase migration has been committed but has **not** been applied to the live Supabase project. Apply it after the weekly schedule migration and before expecting the new grace setting or cloud submission timestamp to sync.
+- Offline expiry is based on the device clock. Clock tampering remains out of scope.
+- Expiry cleanup detaches independently saved fact cards from the discarded attempt IDs, while preserving the cards and their images. It removes only draft image IDs found in the pending feedback snapshot when they are not referenced by any persisted question/fact card and their local image rows belong to the current account in a local, pending or failed state. It does not delete uploaded images, ambiguous/unowned images, or any independently saved fact-card image. This is targeted cleanup, not a global orphan-image sweep.
+- Browser testing is still required for feedback recovery across reload, expiry while the app is closed, the deadline boundary, and a failed IndexedDB transaction. The CI pass does not replace these lifecycle tests or Supabase RLS/migration verification.

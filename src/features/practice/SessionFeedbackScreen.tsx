@@ -33,6 +33,7 @@ import CardImage from "../images/CardImage";
 
 type Props = {
   session: ActiveSession;
+  feedbackDeadlineAt?: number;
   userId?: string;
   onImageUploadComplete: () => void;
   persistenceError: string | null;
@@ -161,6 +162,7 @@ function getStepTitle(
 
 export default function SessionFeedbackScreen({
   session,
+  feedbackDeadlineAt,
   userId,
   onImageUploadComplete,
   persistenceError,
@@ -220,7 +222,7 @@ export default function SessionFeedbackScreen({
   }, [questionNumber, questionCard?.id, questionCard?.solutionImageIds?.length]);
   const linkedFactIds = new Set([
     ...links
-      .filter((link) => link.questionId === feedback?.questionId && !link.deletedAt)
+      .filter((link) => link.questionId === feedback?.questionId && !link.deletedAt && !feedback?.unlinkedFactIds?.includes(link.factId))
       .map((link) => link.factId),
     ...(feedback?.linkedFactIds ?? []),
   ]);
@@ -260,7 +262,7 @@ export default function SessionFeedbackScreen({
       }),
       session.questionTimesMs[number],
       session.sessionKind,
-      links.filter((link) => link.questionId === item.questionId && !link.deletedAt).length +
+      links.filter((link) => link.questionId === item.questionId && !link.deletedAt && !item.unlinkedFactIds?.includes(link.factId)).length +
         (item.linkedFactIds?.length ?? 0) + (item.factDraft ? 1 : 0),
     );
   });
@@ -1194,6 +1196,7 @@ export default function SessionFeedbackScreen({
               </section>
             </article>
 
+            {feedbackDeadlineAt !== undefined && <p className="study-interval-help" role="note">Submit this feedback by {new Date(feedbackDeadlineAt).toLocaleString()}. Unsubmitted feedback is discarded after the deadline; independently saved fact cards are kept.</p>}
             <footer className="feedback-footer feedback-sequential-footer">
               <button
                 className="account-secondary-button"
