@@ -165,9 +165,8 @@ export default function StatSection({
     const statusColor = idle ? "#9a9aa0" : color;
 
     return (
-      <button
+      <div
         key={target.subjectId}
-        type="button"
         className="measure-subject-row"
       >
         <span className="measure-subject-name">{SUBJECT_LABELS[target.subjectId]}</span>
@@ -175,7 +174,7 @@ export default function StatSection({
           {status}
         </span>
         <span className="measure-subject-muted">{muted}</span>
-      </button>
+      </div>
     );
   });
 
@@ -195,28 +194,26 @@ export default function StatSection({
         </div>
 
         <div className="measure-chip-row">
-          <button
-            type="button"
+          <div
             className={`measure-chip ${nil || lowData ? "measure-chip-muted" : ""}`}
           >
             <b>{nil ? "–" : Math.round(accuracy.value!)}%</b>
             <span>Accuracy</span>
           </button>
-          <button
-            type="button"
+          <div
             className={`measure-chip ${nil || lowData ? "measure-chip-muted" : ""}`}
           >
             <b>{avgTimeNil ? "–" : formatTime(avgTime.value!)}</b>
             <span>Avg time</span>
-          </button>
-          <button type="button" className="measure-chip">
+          </div>
+          <div type="button" className="measure-chip">
             <b>{coveragePct}%</b>
             <span>Coverage</span>
-          </button>
-          <button type="button" className={`measure-chip ${dayOff || streak.count === 0 ? "measure-chip-muted" : ""}`}>
+          </div>
+          <div type="button" className={`measure-chip ${dayOff || streak.count === 0 ? "measure-chip-muted" : ""}`}>
             <b>{streakLabel}</b>
             <span>Streak</span>
-          </button>
+          </div>
         </div>
 
         <p className="measure-caption">{caption}</p>
