@@ -47,42 +47,67 @@ function getLocalDateKey(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-function getDateKey(timestamp: number): string {
-  return getLocalDateKey(new Date(timestamp));
+function dateFromKey(key: string): Date {
+  const [year, month, day] = key.split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+
+function shiftDateKey(key: string, days: number): string {
+  const date = dateFromKey(key);
+  date.setDate(date.getDate() + days);
+  return getLocalDateKey(date);
+}
+
+function previousWorkingDay(key: string, dayOffDates: Set<string>): string {
+  let candidate = shiftDateKey(key, -1);
+  while (dayOffDates.has(candidate)) {
+    candidate = shiftDateKey(candidate, -1);
+  }
+  return candidate;
 }
 
 function decayFor(ageDays: number): number {
   return Math.pow(0.5, ageDays / HALF_LIFE_DAYS);
 }
 
+function isPracticeSession(session: SessionRecord): boolean {
+  // Older records without sessionKind predate revision sessions and are practice.
+  return session.sessionKind === undefined || session.sessionKind === "practice";
+}
+
+function isInRecentWindow(session: SessionRecord, now: number): boolean {
+  const endedAt = Date.parse(session.endedAt);
+  return Number.isFinite(endedAt) &&
+    endedAt >= now - 7 * MS_PER_DAY &&
+    endedAt <= now;
+}
+
 /**
  * Recent accuracy over the last 7 days, decay-weighted.
- * Skips sessions with zero attempts.
+ * Practice only; "couldn't solve" counts as an attempt but not a right answer.
  */
 export function getRecentAccuracy(
   sessions: SessionRecord[],
   now: number,
 ): RecentAccuracyResult {
-  const windowStart = now - 7 * MS_PER_DAY;
-  const validSessions = sessions.filter((s) => {
-    const endedAt = Date.parse(s.endedAt);
-    return Number.isFinite(endedAt) && endedAt >= windowStart;
-  });
-
   let decayedRight = 0;
   let decayedAttempts = 0;
   let totalAttempts = 0;
 
-  for (const session of validSessions) {
-    const attemptCount =
-      session.rightCount + session.wrongCount + session.couldntSolveCount;
+  for (const session of sessions) {
+    if (!isPracticeSession(session) || !isInRecentWindow(session, now)) continue;
+
+    const right = Math.max(0, session.rightCount);
+    const wrong = Math.max(0, session.wrongCount);
+    const couldntSolve = Math.max(0, session.couldntSolveCount);
+    const attemptCount = right + wrong + couldntSolve;
     if (attemptCount === 0) continue;
 
     const endedAt = Date.parse(session.endedAt);
     const ageDays = (now - endedAt) / MS_PER_DAY;
     const decay = decayFor(ageDays);
 
-    decayedRight += decay * session.rightCount;
+    decayedRight += decay * right;
     decayedAttempts += decay * attemptCount;
     totalAttempts += attemptCount;
   }
@@ -99,32 +124,32 @@ export function getRecentAccuracy(
 }
 
 /**
- * Recent average time per question over the last 7 days, decay-weighted.
- * Skips sessions with zero timed questions.
+ * Recent average time per timed question over the last 7 days.
+ * Each session's average is capped at 600 seconds before weighting.
  */
 export function getRecentAvgTimePerQuestion(
   sessions: SessionRecord[],
   now: number,
 ): RecentAvgTimeResult {
-  const windowStart = now - 7 * MS_PER_DAY;
-  const validSessions = sessions.filter((s) => {
-    const endedAt = Date.parse(s.endedAt);
-    return Number.isFinite(endedAt) && endedAt >= windowStart;
-  });
-
   let decayedTime = 0;
   let decayedQuestions = 0;
   let totalTimedQuestions = 0;
 
-  for (const session of validSessions) {
-    const timedQuestionCount = session.timedQuestionCount ?? 0;
+  for (const session of sessions) {
+    if (!isPracticeSession(session) || !isInRecentWindow(session, now)) continue;
+
+    const timedQuestionCount = Math.max(0, session.timedQuestionCount ?? 0);
     if (timedQuestionCount === 0) continue;
 
+    const activeTimeMs = Math.max(0, session.activeTimeMs);
+    const sessionAverageSeconds = Math.min(
+      activeTimeMs / timedQuestionCount / 1000,
+      MAX_QUESTION_SECONDS,
+    );
     const endedAt = Date.parse(session.endedAt);
-    const ageDays = (now - endedAt) / MS_PER_DAY;
-    const decay = decayFor(ageDays);
+    const decay = decayFor((now - endedAt) / MS_PER_DAY);
 
-    decayedTime += decay * session.activeTimeMs;
+    decayedTime += decay * sessionAverageSeconds * timedQuestionCount;
     decayedQuestions += decay * timedQuestionCount;
     totalTimedQuestions += timedQuestionCount;
   }
@@ -134,16 +159,15 @@ export function getRecentAvgTimePerQuestion(
   }
 
   return {
-    value: (decayedTime / decayedQuestions) / 1000,
+    value: decayedTime / decayedQuestions,
     lowData: totalTimedQuestions < LOW_DATA_THRESHOLD,
     totalTimedQuestions,
   };
 }
 
 /**
- * Syllabus coverage across all time (no window).
- * A chapter is "touched" if right + wrong attempts across all sessions
- * >= the chapter's threshold (default 90).
+ * All-time syllabus coverage. Only right + wrong attempts count toward a
+ * chapter's threshold; "couldn't solve" is intentionally excluded.
  */
 export function getSyllabusCoverage(
   sessions: SessionRecord[],
@@ -151,13 +175,11 @@ export function getSyllabusCoverage(
   thresholds: Record<string, number>,
 ): SyllabusCoverageResult {
   const chapterAttempts = new Map<string, number>();
-  for (const chapter of chapters) {
-    chapterAttempts.set(chapter.id, 0);
-  }
+  for (const chapter of chapters) chapterAttempts.set(chapter.id, 0);
 
   for (const session of sessions) {
     if (!session.chapterId) continue;
-    const attempts = session.rightCount + session.wrongCount;
+    const attempts = Math.max(0, session.rightCount) + Math.max(0, session.wrongCount);
     chapterAttempts.set(
       session.chapterId,
       (chapterAttempts.get(session.chapterId) ?? 0) + attempts,
@@ -166,94 +188,153 @@ export function getSyllabusCoverage(
 
   let touched = 0;
   for (const chapter of chapters) {
-    const attempts = chapterAttempts.get(chapter.id) ?? 0;
-    const threshold = thresholds[chapter.id] ?? 90;
-    if (attempts >= threshold) touched += 1;
+    const configuredThreshold = thresholds[chapter.id] ?? 90;
+    const threshold = Number.isFinite(configuredThreshold) && configuredThreshold > 0
+      ? configuredThreshold
+      : 90;
+    if ((chapterAttempts.get(chapter.id) ?? 0) >= threshold) touched += 1;
   }
 
   const total = chapters.length;
-  const percentage = total > 0 ? (touched / total) * 100 : 0;
+  return {
+    percentage: total > 0 ? (touched / total) * 100 : 0,
+    touched,
+    total,
+  };
+}
 
-  return { percentage, touched, total };
+type SubjectDayCounts = Map<string, Map<string, number>>;
+
+function collectSubjectDayCounts(sessions: SessionRecord[]): SubjectDayCounts {
+  const counts: SubjectDayCounts = new Map();
+  for (const session of sessions) {
+    if (!isPracticeSession(session) || !session.subjectId) continue;
+    const endedAt = Date.parse(session.endedAt);
+    if (!Number.isFinite(endedAt)) continue;
+    const dateKey = getLocalDateKey(new Date(endedAt));
+    const count = Math.max(0, session.timedQuestionCount ?? 0);
+    if (!counts.has(session.subjectId)) counts.set(session.subjectId, new Map());
+    const days = counts.get(session.subjectId)!;
+    days.set(dateKey, (days.get(dateKey) ?? 0) + count);
+  }
+  return counts;
 }
 
 /**
- * Per-subject targets for the streak UI.
- * Target = last working day's timed-question count for that subject.
- * Today = current local calendar day.
- * Yesterday = previous local calendar day.
+ * Today's subject targets compare today's timed-question count with the
+ * previous working day's count, skipping configured day-offs.
  */
 export function getSubjectTargets(
   sessions: SessionRecord[],
   now: number,
   subjectIdToName: Record<string, string>,
+  dayOffDates: Set<string> = new Set<string>(),
 ): SubjectTarget[] {
-  const todayKey = getDateKey(now);
-  const yesterdayKey = getDateKey(now - MS_PER_DAY);
+  const todayKey = getLocalDateKey(new Date(now));
+  const previousDayKey = previousWorkingDay(todayKey, dayOffDates);
+  const counts = collectSubjectDayCounts(
+    sessions.filter((session) => {
+      const endedAt = Date.parse(session.endedAt);
+      return Number.isFinite(endedAt) && endedAt <= now;
+    }),
+  );
 
-  const perSubjectPerDay = new Map<
-    string,
-    Map<string, number>
-  >();
-
-  for (const session of sessions) {
-    if (session.sessionKind !== "practice") continue;
-    if (!session.subjectId) continue;
-    const endedAt = Date.parse(session.endedAt);
-    if (!Number.isFinite(endedAt)) continue;
-    const dateKey = getDateKey(endedAt);
-    const count = session.timedQuestionCount ?? 0;
-
-    if (!perSubjectPerDay.has(session.subjectId)) {
-      perSubjectPerDay.set(session.subjectId, new Map());
-    }
-    const dayMap = perSubjectPerDay.get(session.subjectId)!;
-    dayMap.set(dateKey, (dayMap.get(dateKey) ?? 0) + count);
-  }
-
-  const targets: SubjectTarget[] = [];
-  for (const [subjectId, subjectName] of Object.entries(subjectIdToName)) {
-    const dayMap = perSubjectPerDay.get(subjectId);
-    const yesterdayCount = dayMap?.get(yesterdayKey) ?? 0;
+  const targets = Object.entries(subjectIdToName).map(([subjectId, subjectName]) => {
+    const dayMap = counts.get(subjectId);
+    const previousCount = dayMap?.get(previousDayKey) ?? 0;
     const todayCount = dayMap?.get(todayKey) ?? 0;
-    const hasHistory = dayMap ? dayMap.size > 0 : false;
-
-    targets.push({
+    const hasHistory = Boolean(dayMap && dayMap.size > 0);
+    const target = previousCount;
+    return {
       subjectId,
       subjectName,
-      yesterdayCount,
+      yesterdayCount: previousCount,
       todayCount,
-      target: yesterdayCount,
-      met: yesterdayCount === 0 || todayCount >= yesterdayCount,
+      target,
+      met: !hasHistory || (target > 0 ? todayCount >= target : todayCount >= 1),
       hasHistory,
-    });
-  }
+    };
+  });
 
   const order = ["maths", "physics", "chemistry"];
-  targets.sort((a, b) => order.indexOf(a.subjectId) - order.indexOf(b.subjectId));
-
+  targets.sort((a, b) => {
+    const ai = order.indexOf(a.subjectId);
+    const bi = order.indexOf(b.subjectId);
+    return (ai < 0 ? Number.MAX_SAFE_INTEGER : ai) -
+      (bi < 0 ? Number.MAX_SAFE_INTEGER : bi);
+  });
   return targets;
 }
 
+function meetsDailyTargets(
+  dateKey: string,
+  previousKey: string,
+  subjectNames: Record<string, string>,
+  counts: SubjectDayCounts,
+): boolean {
+  let hasAnyHistory = false;
+
+  for (const subjectId of Object.keys(subjectNames)) {
+    const days = counts.get(subjectId);
+    if (!days) continue;
+
+    const hasHistoryByDate = [...days.keys()].some((key) => key <= dateKey);
+    if (!hasHistoryByDate) continue;
+
+    hasAnyHistory = true;
+    const previousCount = days.get(previousKey) ?? 0;
+    const currentCount = days.get(dateKey) ?? 0;
+    if (previousCount > 0 ? currentCount < previousCount : currentCount < 1) {
+      return false;
+    }
+  }
+
+  return hasAnyHistory;
+}
+
 /**
- * Streak calculation.
- * consecutive working days where every subject with a target was met.
- * Day-offs pause, don't break.
+ * Counts consecutive working days on which every subject with practice history
+ * met its target. Day-offs are skipped and therefore pause, rather than break,
+ * the streak. A subject with no history is excluded from the requirement.
  */
 export function getStreak(
-  targets: SubjectTarget[],
+  sessions: SessionRecord[],
+  subjectIdToName: Record<string, string>,
   dayOffDates: Set<string>,
   now: number,
 ): StreakResult {
-  const todayKey = getDateKey(now);
+  const todayKey = getLocalDateKey(new Date(now));
   const paused = dayOffDates.has(todayKey);
+  const counts = collectSubjectDayCounts(
+    sessions.filter((session) => {
+      const endedAt = Date.parse(session.endedAt);
+      return Number.isFinite(endedAt) && endedAt <= now;
+    }),
+  );
 
-  const subjectsWithTargets = targets.filter((t) => t.hasHistory);
-  const metToday = subjectsWithTargets.every((t) => t.met);
-
-  if (paused) {
-    return { count: 0, paused: true, metToday: false };
+  const allDates = [...counts.values()].flatMap((days) => [...days.keys()]);
+  if (allDates.length === 0) {
+    return { count: 0, paused, metToday: false };
   }
 
-  return { count: metToday ? 1 : 0, paused: false, metToday };
+  let evaluationKey = paused ? previousWorkingDay(todayKey, dayOffDates) : todayKey;
+  let streakCount = 0;
+  let metToday = false;
+  const earliestKey = allDates.reduce((earliest, key) => key < earliest ? key : earliest);
+
+  // Bound iteration by actual history; no need to scan dates before the first record.
+  while (evaluationKey >= earliestKey) {
+    const previousKey = previousWorkingDay(evaluationKey, dayOffDates);
+    const met = meetsDailyTargets(evaluationKey, previousKey, subjectIdToName, counts);
+    if (evaluationKey === todayKey) metToday = met;
+    if (!met) break;
+    streakCount += 1;
+    evaluationKey = previousKey;
+  }
+
+  return {
+    count: streakCount,
+    paused,
+    metToday: paused ? false : metToday,
+  };
 }
