@@ -7,6 +7,7 @@ import {
   getSyllabusCoverage,
   getSubjectTargets,
   getStreak,
+  getLocalDateKey,
   type SubjectTarget,
 } from "../../lib/homeStats";
 
@@ -65,7 +66,7 @@ export default function StatSection({
   totalQuestionsPracticed,
   factsCount,
 }: Props) {
-  const todayKey = new Date(now).toLocaleDateString();
+  const todayKey = getLocalDateKey(new Date(now));
 
   const accuracy = getRecentAccuracy(sessions, now);
   const avgTime = getRecentAvgTimePerQuestion(sessions, now);
@@ -80,18 +81,19 @@ export default function StatSection({
   }, []);
 
   const targets = useMemo(
-    () => getSubjectTargets(sessions, now, subjectIdToName),
-    [sessions, now, subjectIdToName],
+    () => getSubjectTargets(sessions, now, subjectIdToName, dayOffDates),
+    [sessions, now, subjectIdToName, dayOffDates],
   );
 
   const streak = useMemo(
-    () => getStreak(targets, dayOffDates, now),
-    [targets, dayOffDates, now],
+    () => getStreak(sessions, subjectIdToName, dayOffDates, now),
+    [sessions, subjectIdToName, dayOffDates, now],
   );
 
   const dayOff = dayOffDates.has(todayKey);
 
   const nil = accuracy.value === null;
+  const avgTimeNil = avgTime.value === null;
   const lowData = !nil && accuracy.lowData;
   const coveragePct = Math.round(coverage.percentage);
 
@@ -112,7 +114,7 @@ export default function StatSection({
 
   const ringsHtml = targets.map((target, index) => {
     const color = SUBJECT_COLORS[target.subjectId];
-    const letter = index === 0 ? "P" : index === 1 ? "C" : "M";
+    const letter = index === 0 ? "M" : index === 1 ? "P" : "C";
     const radius = RING_RADII[index];
     const circumference = 2 * Math.PI * radius;
     const progress = ringProgress(target, dayOff);
@@ -204,7 +206,7 @@ export default function StatSection({
             type="button"
             className={`measure-chip ${nil || lowData ? "measure-chip-muted" : ""}`}
           >
-            <b>{nil ? "–" : formatTime(avgTime.value ?? 0)}</b>
+            <b>{avgTimeNil ? "–" : formatTime(avgTime.value!)}</b>
             <span>Avg time</span>
           </button>
           <button type="button" className="measure-chip">
