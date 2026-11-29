@@ -303,7 +303,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .measure-utility-bar .study-interval-home-heading > span { color:#999; font-size:10px; }
 .measure-utility-bar .study-interval-home-tracks { display:flex; flex-wrap:wrap; gap:7px 12px; align-items:center; }
 .measure-utility-bar .study-interval-home-track-wrap { min-width:90px; flex:1; }
-.measure-utility-bar .study-interval-home-track { height:5px; }
+.measure-utility-bar .study-interval-home-track { height:62px; }
 .measure-utility-bar .study-interval-home-track-wrap > span:last-child { font-size:9px; }
 .measure-utility-bar .study-interval-no-tracks { color:#888; font-size:10px; line-height:1.35; }
 .measure-stat {
