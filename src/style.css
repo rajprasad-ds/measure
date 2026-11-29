@@ -3116,9 +3116,23 @@ h1 {
 .study-switch input:checked+i { background:#a3ff3c; }
 .study-switch input:checked+i::after { transform:translateX(18px); background:#141414; }
 .study-switch input:focus-visible+i { outline:2px solid #fff; outline-offset:3px; }
+.study-editor-timeline-wrap { position:relative; padding-top:28px; }
 .study-editor-timeline {
   position:relative; height:46px; overflow:hidden; border:1px solid #262626; border-radius:12px;
   background:#101012; touch-action:none; user-select:none; -webkit-user-select:none;
+}
+.study-editor-time-guide {
+  position:absolute; z-index:5; top:0; bottom:0; width:1px; pointer-events:none;
+  background:#fff; box-shadow:0 0 0 1px #ffffff20;
+}
+.study-editor-time-guide::after {
+  position:absolute; top:27px; bottom:0; left:-1px; width:3px; background:#fff; content:"";
+}
+.study-editor-time-guide>span {
+  position:absolute; top:0; left:50%; transform:translateX(-50%);
+  padding:4px 7px; border:1px solid #48484d; border-radius:7px;
+  background:#29292d; color:#fff; font-size:11px; font-weight:750;
+  font-variant-numeric:tabular-nums; white-space:nowrap; box-shadow:0 3px 10px #0008;
 }
 .study-editor-block {
   position:absolute; top:5px; bottom:5px; min-width:3px; padding:0; border:0; border-radius:8px;
@@ -3131,20 +3145,56 @@ h1 {
 .study-schedule-hint { margin:8px 3px 14px; color:#999; font-size:10px; line-height:1.4; }
 .study-interval-edit-list { overflow:hidden; border-radius:13px; background:#101012; }
 .study-interval-edit-item {
-  position:relative; display:flex; align-items:center; gap:7px; min-height:49px; padding:8px 11px;
+  position:relative; display:flex; align-items:center; gap:10px; min-height:76px; padding:10px 12px;
   border-bottom:1px solid #262626; background:#101012;
 }
 .study-interval-edit-item:last-child { border-bottom:0; }
 .study-interval-edit-item.is-selected { background:#19191c; }
-.study-time-input { display:block; flex:none; }
-.study-time-input input {
-  width:70px; height:32px; padding:0 7px; border:1px solid #242427; border-radius:8px;
-  background:#202023; color:#fff; font:inherit; font-size:14px; font-weight:750;
-  font-variant-numeric:tabular-nums; text-align:center; color-scheme:dark;
+.study-time-field { display:flex; flex:0 0 auto; flex-direction:column; align-items:flex-start; gap:5px; min-width:0; }
+.study-time-field>span { color:#888; font-size:10px; font-weight:650; letter-spacing:.04em; text-transform:uppercase; }
+.study-time-field>button {
+  min-width:82px; min-height:39px; padding:0 10px; border:1px solid #303035; border-radius:11px;
+  background:#222226; color:#fff; font:inherit; font-size:17px; font-weight:750;
+  font-variant-numeric:tabular-nums; text-align:center; cursor:pointer;
 }
-.study-time-arrow { color:#777; font-size:14px; }
-.study-interval-duration { flex:1; min-width:0; color:#999; font-size:10px; text-align:right; white-space:nowrap; }
-.study-interval-delete { width:28px; height:30px; flex:none; border:0; background:transparent; color:#ff4141; font-size:20px; line-height:1; cursor:pointer; }
+.study-time-field>button:active { border-color:#a3ff3c; background:#29351e; }
+.study-time-field>button:focus-visible { outline:2px solid #a3ff3c; outline-offset:2px; }
+.study-time-arrow { align-self:center; margin-top:13px; color:#777; font-size:17px; }
+.study-interval-duration { flex:1; min-width:0; color:#999; font-size:11px; text-align:right; white-space:nowrap; }
+.study-interval-delete { width:32px; height:36px; flex:none; border:0; background:transparent; color:#ff4141; font-size:22px; line-height:1; cursor:pointer; }
+.study-time-picker-overlay {
+  position:fixed; z-index:1220; inset:0; display:flex; align-items:center; justify-content:center;
+  padding:16px; background:#000b; backdrop-filter:blur(10px);
+}
+.study-time-picker {
+  width:min(100%,390px); padding:20px 18px max(16px,env(safe-area-inset-bottom));
+  border:1px solid #38383d; border-radius:24px; background:#1b1b1f; color:#fff;
+  box-shadow:0 22px 70px #000b;
+}
+.study-time-picker-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:17px; }
+.study-time-picker-heading h2 { margin:0; font-size:19px; letter-spacing:-.025em; }
+.study-time-picker-heading p { margin:5px 0 0; color:#999; font-size:11px; }
+.study-time-picker-heading strong { color:#a3ff3c; font-size:26px; font-variant-numeric:tabular-nums; }
+.study-time-picker-wheels { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.study-time-wheel { min-width:0; }
+.study-time-wheel>span { display:block; margin:0 0 7px 4px; color:#85858b; font-size:9px; font-weight:750; letter-spacing:.12em; }
+.study-time-wheel>div {
+  display:flex; flex-direction:column; gap:3px; height:216px; overflow-y:auto; overscroll-behavior:contain;
+  padding:4px; border:1px solid #303035; border-radius:13px; background:#121214;
+  scroll-snap-type:y mandatory; scrollbar-width:thin; scrollbar-color:#555 transparent;
+}
+.study-time-wheel button {
+  flex:0 0 34px; min-height:34px; border:0; border-radius:8px; background:transparent; color:#d8d8dc;
+  font:inherit; font-size:14px; font-weight:650; font-variant-numeric:tabular-nums; cursor:pointer;
+  scroll-snap-align:center;
+}
+.study-time-wheel button.is-selected { background:#a3ff3c; color:#111; }
+.study-time-picker-actions { display:flex; gap:9px; margin-top:16px; }
+.study-time-picker-actions button {
+  flex:1; min-height:43px; border:0; border-radius:999px; font:inherit; font-size:13px; font-weight:750; cursor:pointer;
+}
+.study-time-picker-actions .is-cancel { background:#303035; color:#eee; }
+.study-time-picker-actions .is-confirm { background:#a3ff3c; color:#111; }
 .study-interval-validation { flex-basis:100%; margin:-2px 0 1px; color:#ff8585; font-size:10px; }
 .study-interval-empty-row { margin:0; padding:14px; color:#999; font-size:12px; }
 .study-schedule-actions { overflow:hidden; margin-top:10px; border-radius:13px; background:#101012; }
@@ -3196,8 +3246,9 @@ h1 {
 @media (max-width:360px) {
   .study-schedule-screen { padding-right:11px; padding-left:11px; }
   .study-weekday { flex-basis:35px; width:35px; height:35px; }
-  .study-time-input input { width:65px; font-size:13px; }
-  .study-interval-edit-item { gap:5px; padding-right:8px; padding-left:8px; }
+  .study-interval-edit-item { gap:6px; padding-right:8px; padding-left:8px; }
+  .study-time-field>button { min-width:69px; padding:0 6px; font-size:15px; }
+  .study-time-arrow { font-size:14px; }
   .study-interval-duration { font-size:9px; }
 }
 @media (min-width:700px) {
