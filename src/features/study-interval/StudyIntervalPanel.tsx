@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import type { SessionRecord } from "../../database";
 import {
@@ -116,12 +116,20 @@ export default function StudyIntervalPanel({ userId, sessions }: Props) {
   const [dragEnd, setDragEnd] = useState<number | null>(null);
   const [timelineGuide, setTimelineGuide] = useState<{ minute: number; percent: number } | null>(null);
   const [timePicker, setTimePicker] = useState<{ intervalId: string; key: "start" | "end"; hour: number; minute: number } | null>(null);
+  const hourWheelRef = useRef<HTMLDivElement>(null);
+  const minuteWheelRef = useRef<HTMLDivElement>(null);
   const [snapshot, setSnapshot] = useState<Awaited<ReturnType<typeof getOrCreateStudyDaySnapshot>>>(null);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (!timePicker) return;
+    hourWheelRef.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.scrollIntoView({ block: "center" });
+    minuteWheelRef.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.scrollIntoView({ block: "center" });
+  }, [timePicker?.intervalId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -547,7 +555,7 @@ export default function StudyIntervalPanel({ userId, sessions }: Props) {
                   <div className="study-time-picker-wheels">
                     <div className="study-time-wheel" role="group" aria-label="Hour">
                       <span>HOUR</span>
-                      <div>
+                      <div ref={hourWheelRef}>
                         {Array.from({ length: 24 }, (_, hour) => (
                           <button key={hour} type="button" className={timePicker.hour === hour ? "is-selected" : ""} aria-pressed={timePicker.hour === hour} onClick={() => setTimePicker((current) => current ? { ...current, hour } : current)}>
                             {String(hour).padStart(2, "0")}
@@ -557,7 +565,7 @@ export default function StudyIntervalPanel({ userId, sessions }: Props) {
                     </div>
                     <div className="study-time-wheel" role="group" aria-label="Minute">
                       <span>MINUTE</span>
-                      <div>
+                      <div ref={minuteWheelRef}>
                         {Array.from({ length: 12 }, (_, index) => index * 5).map((minute) => (
                           <button key={minute} type="button" className={timePicker.minute === minute ? "is-selected" : ""} aria-pressed={timePicker.minute === minute} onClick={() => setTimePicker((current) => current ? { ...current, minute } : current)}>
                             {String(minute).padStart(2, "0")}
