@@ -213,6 +213,7 @@ function collectSubjectDayCounts(sessions: SessionRecord[]): SubjectDayCounts {
     if (!Number.isFinite(endedAt)) continue;
     const dateKey = getLocalDateKey(new Date(endedAt));
     const count = Math.max(0, session.timedQuestionCount ?? 0);
+    if (count === 0) continue;
     if (!counts.has(session.subjectId)) counts.set(session.subjectId, new Map());
     const days = counts.get(session.subjectId)!;
     days.set(dateKey, (days.get(dateKey) ?? 0) + count);
