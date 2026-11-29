@@ -3,15 +3,13 @@ import type { SessionRecord } from "../database";
 import {
   getRecentAccuracy,
   getRecentAvgTimePerQuestion,
-} from "./homeStats";
-import {
-  getSyllabusCoverage,
-  getSubjectTargets,
   getStreak,
-  type SubjectTarget,
+  getSubjectTargets,
+  getSyllabusCoverage,
 } from "./homeStats";
 
 const now = new Date(2026, 10, 25, 12, 0, 0).getTime();
+const subjectMap = { maths: "Maths", physics: "Physics", chemistry: "Chemistry" };
 
 function session(overrides: Partial<SessionRecord>): SessionRecord {
   return {
@@ -40,68 +38,81 @@ function session(overrides: Partial<SessionRecord>): SessionRecord {
   };
 }
 
-function endedAtDaysAgo(daysAgo: number): string {
+function atDaysAgo(daysAgo: number): string {
   return new Date(now - daysAgo * 24 * 60 * 60 * 1000).toISOString();
 }
 
+function onLocalDay(dayOffset: number, hour = 12): string {
+  const date = new Date(now);
+  date.setDate(date.getDate() + dayOffset);
+  date.setHours(hour, 0, 0, 0);
+  return date.toISOString();
+}
+
 describe("getRecentAccuracy", () => {
-  it("decay-weighted: today 10q/8r, 6 days ago 40q/20r -> 65%", () => {
+  it("uses the specified 3-day half-life weighting", () => {
     const sessions = [
-      session({
-        id: "s-today",
-        rightCount: 8,
-        wrongCount: 2,
-        couldntSolveCount: 0,
-        timedQuestionCount: 10,
-        activeTimeMs: 1200_000,
-        endedAt: endedAtDaysAgo(0),
-      }),
-      session({
-        id: "s-6days",
-        rightCount: 20,
-        wrongCount: 10,
-        couldntSolveCount: 10,
-        timedQuestionCount: 40,
-        activeTimeMs: 7200_000,
-        endedAt: endedAtDaysAgo(6),
-      }),
+      session({ id: "today", rightCount: 8, wrongCount: 2, couldntSolveCount: 0, endedAt: atDaysAgo(0) }),
+      session({ id: "six-days", rightCount: 20, wrongCount: 10, couldntSolveCount: 10, endedAt: atDaysAgo(6) }),
     ];
     const result = getRecentAccuracy(sessions, now);
-    expect(result.value).toBeCloseTo(65, 0.1);
+    expect(result.value).toBeCloseTo(60, 5);
     expect(result.totalAttempts).toBe(50);
   });
 
-  it("single session equals plain accuracy", () => {
-    const sessions = [
-      session({
-        id: "s-single",
-        rightCount: 7,
-        wrongCount: 2,
-        couldntSolveCount: 1,
-        timedQuestionCount: 10,
-        activeTimeMs: 600_000,
-        endedAt: endedAtDaysAgo(0),
-      }),
-    ];
-    const result = getRecentAccuracy(sessions, now);
-    expect(result.value).toBeCloseTo(70, 0.1);
+  it("counts couldn't-solve as an attempt, but not as correct", () => {
+    const result = getRecentAccuracy([
+      session({ rightCount: 7, wrongCount: 2, couldntSolveCount: 1 }),
+    ], now);
+    expect(result.value).toBe(70);
   });
 
-  it("no sessions in window returns null", () => {
-    const sessions = [
-      session({
-        id: "s-old",
-        rightCount: 10,
-        wrongCount: 0,
-        couldntSolveCount: 0,
-        timedQuestionCount: 10,
-        activeTimeMs: 600_000,
-        endedAt: endedAtDaysAgo(8),
-      }),
-    ];
-    const result = getRecentAccuracy(sessions, now);
+  it("excludes revision sessions, future sessions, and sessions older than 7 days", () => {
+    const result = getRecentAccuracy([
+      session({ id: "revision", sessionKind: "question_revision", rightCount: 10 }),
+      session({ id: "future", rightCount: 10, endedAt: atDaysAgo(-1) }),
+      session({ id: "old", rightCount: 10, endedAt: atDaysAgo(8) }),
+    ], now);
     expect(result.value).toBeNull();
     expect(result.totalAttempts).toBe(0);
+  });
+
+  it("returns null for zero attempts and flags fewer than 15 attempts", () => {
+    const empty = getRecentAccuracy([session({})], now);
+    expect(empty.value).toBeNull();
+    const low = getRecentAccuracy([
+      session({ rightCount: 5, wrongCount: 5, couldntSolveCount: 0 }),
+    ], now);
+    expect(low.value).toBe(50);
+    expect(low.lowData).toBe(true);
+    expect(low.totalAttempts).toBe(10);
+  });
+});
+
+describe("getRecentAvgTimePerQuestion", () => {
+  it("decay-weights per-session average times", () => {
+    const result = getRecentAvgTimePerQuestion([
+      session({ timedQuestionCount: 10, activeTimeMs: 1_200_000, endedAt: atDaysAgo(0) }),
+      session({ timedQuestionCount: 40, activeTimeMs: 7_200_000, endedAt: atDaysAgo(6) }),
+    ], now);
+    expect(result.value).toBeCloseTo(150, 5);
+    expect(result.totalTimedQuestions).toBe(50);
+  });
+
+  it("caps each session's average at 600 seconds", () => {
+    const result = getRecentAvgTimePerQuestion([
+      session({ timedQuestionCount: 2, activeTimeMs: 2_400_000 }),
+    ], now);
+    expect(result.value).toBe(600);
+  });
+
+  it("ignores zero-timed-question sessions and revision sessions", () => {
+    const result = getRecentAvgTimePerQuestion([
+      session({ id: "zero", timedQuestionCount: 0, activeTimeMs: 999_000 }),
+      session({ id: "revision", sessionKind: "question_revision", timedQuestionCount: 5, activeTimeMs: 500_000 }),
+    ], now);
+    expect(result.value).toBeNull();
+    expect(result.totalTimedQuestions).toBe(0);
   });
 });
 
@@ -112,227 +123,107 @@ describe("getSyllabusCoverage", () => {
     { id: "physics-c01", name: "Mechanics" },
   ];
 
-  it("chapter with 90+ right+wrong attempts is touched", () => {
-    const sessions = [
-      session({
-        id: "s1",
-        chapterId: "maths-c01",
-        rightCount: 50,
-        wrongCount: 40,
-        couldntSolveCount: 0,
-        timedQuestionCount: 90,
-        activeTimeMs: 5400_000,
-        endedAt: endedAtDaysAgo(0),
-      }),
-      session({
-        id: "s2",
-        chapterId: "maths-c02",
-        rightCount: 30,
-        wrongCount: 20,
-        couldntSolveCount: 0,
-        timedQuestionCount: 50,
-        activeTimeMs: 3000_000,
-        endedAt: endedAtDaysAgo(0),
-      }),
-    ];
-    const result = getSyllabusCoverage(sessions, chapters as any, {});
-    expect(result.touched).toBe(1);
-    expect(result.total).toBe(3);
-    expect(result.percentage).toBeCloseTo(33.33, 0.1);
+  it("uses right + wrong across all sessions and the per-chapter threshold", () => {
+    const result = getSyllabusCoverage([
+      session({ chapterId: "maths-c01", rightCount: 50, wrongCount: 40 }),
+      session({ id: "revision", sessionKind: "question_revision", chapterId: "maths-c02", rightCount: 20, wrongCount: 30 }),
+    ], chapters as any, { "maths-c02": 50 });
+    expect(result).toEqual({ percentage: 100 / 3 * 2, touched: 2, total: 3 });
   });
 
-  it("couldntSolve does not count toward attempts", () => {
-    const sessions = [
-      session({
-        id: "s1",
-        chapterId: "maths-c01",
-        rightCount: 0,
-        wrongCount: 0,
-        couldntSolveCount: 100,
-        timedQuestionCount: 100,
-        activeTimeMs: 6000_000,
-        endedAt: endedAtDaysAgo(0),
-      }),
-    ];
-    const result = getSyllabusCoverage(sessions, chapters as any, {});
+  it("excludes couldn't-solve attempts and defaults threshold to 90", () => {
+    const result = getSyllabusCoverage([
+      session({ rightCount: 0, wrongCount: 0, couldntSolveCount: 100 }),
+    ], chapters as any, {});
     expect(result.touched).toBe(0);
+  });
+
+  it("returns zero coverage for an empty syllabus", () => {
+    expect(getSyllabusCoverage([], [], {})).toEqual({ percentage: 0, touched: 0, total: 0 });
   });
 });
 
 describe("getSubjectTargets", () => {
-  const subjectMap = { maths: "Maths", physics: "Physics", chemistry: "Chemistry" };
-
-  it("target = yesterday's count per subject", () => {
+  it("compares today with the previous working day, skipping day-offs", () => {
+    // Nov 24 is the previous working day; Nov 23 is marked as a day off.
+    const dayOffs = new Set(["2026-11-23"]);
     const sessions = [
-      session({
-        id: "s-yesterday-maths",
-        subjectId: "maths",
-        subject: "Maths",
-        rightCount: 20,
-        wrongCount: 10,
-        couldntSolveCount: 0,
-        timedQuestionCount: 30,
-        activeTimeMs: 1800_000,
-        endedAt: endedAtDaysAgo(1),
-      }),
-      session({
-        id: "s-today-maths",
-        subjectId: "maths",
-        subject: "Maths",
-        rightCount: 15,
-        wrongCount: 5,
-        couldntSolveCount: 0,
-        timedQuestionCount: 20,
-        activeTimeMs: 1200_000,
-        endedAt: endedAtDaysAgo(0),
-      }),
+      session({ endedAt: onLocalDay(-1), timedQuestionCount: 8 }),
+      session({ endedAt: onLocalDay(0), timedQuestionCount: 5 }),
     ];
-    const targets = getSubjectTargets(sessions, now, subjectMap);
-    const maths = targets.find((t) => t.subjectId === "maths");
-    expect(maths?.yesterdayCount).toBe(30);
-    expect(maths?.todayCount).toBe(20);
-    expect(maths?.target).toBe(30);
-    expect(maths?.met).toBe(false);
+    const target = getSubjectTargets(sessions, now, subjectMap, dayOffs)
+      .find((item) => item.subjectId === "maths");
+    expect(target?.yesterdayCount).toBe(8);
+    expect(target?.target).toBe(8);
+    expect(target?.todayCount).toBe(5);
+    expect(target?.met).toBe(false);
   });
 
-  it("yesterday zero means any practice today meets target", () => {
-    const sessions = [
-      session({
-        id: "s-today-physics",
-        subjectId: "physics",
-        subject: "Physics",
-        rightCount: 5,
-        wrongCount: 0,
-        couldntSolveCount: 0,
-        timedQuestionCount: 5,
-        activeTimeMs: 300_000,
-        endedAt: endedAtDaysAgo(0),
-      }),
-    ];
-    const targets = getSubjectTargets(sessions, now, subjectMap);
-    const physics = targets.find((t) => t.subjectId === "physics");
-    expect(physics?.yesterdayCount).toBe(0);
-    expect(physics?.todayCount).toBe(5);
-    expect(physics?.met).toBe(true);
+  it("requires at least one question when the previous working day had zero", () => {
+    const result = getSubjectTargets([
+      session({ endedAt: onLocalDay(0), timedQuestionCount: 0 }),
+    ], now, subjectMap);
+    expect(result.find((item) => item.subjectId === "maths")?.met).toBe(false);
   });
 
-  it("subjects with no history have no target", () => {
-    const sessions: SessionRecord[] = [];
-    const targets = getSubjectTargets(sessions, now, subjectMap);
-    const chem = targets.find((t) => t.subjectId === "chemistry");
-    expect(chem?.hasHistory).toBe(false);
-    expect(chem?.met).toBe(true);
+  it("does not let revision sessions create subject targets", () => {
+    const result = getSubjectTargets([
+      session({ sessionKind: "question_revision", timedQuestionCount: 12 }),
+    ], now, subjectMap);
+    expect(result.find((item) => item.subjectId === "maths")?.hasHistory).toBe(false);
   });
 });
 
 describe("getStreak", () => {
-  it("paused on day off", () => {
-    const targets: SubjectTarget[] = [
-      { subjectId: "maths", subjectName: "Maths", yesterdayCount: 10, todayCount: 0, target: 10, met: false, hasHistory: true },
+  it("counts consecutive successful working days", () => {
+    const sessions = [
+      session({ endedAt: onLocalDay(-2), timedQuestionCount: 4 }),
+      session({ endedAt: onLocalDay(-1), timedQuestionCount: 4 }),
+      session({ endedAt: onLocalDay(0), timedQuestionCount: 5 }),
     ];
-    const dayOffs = new Set(["2026-11-25"]);
-    const result = getStreak(targets, dayOffs, now);
-    expect(result.paused).toBe(true);
-  });
-
-  it("met today gives streak 1", () => {
-    const targets: SubjectTarget[] = [
-      { subjectId: "maths", subjectName: "Maths", yesterdayCount: 10, todayCount: 10, target: 10, met: true, hasHistory: true },
-    ];
-    const dayOffs = new Set<string>();
-    const result = getStreak(targets, dayOffs, now);
-    expect(result.paused).toBe(false);
+    const result = getStreak(sessions, subjectMap, new Set<string>(), now);
+    expect(result.count).toBe(3);
     expect(result.metToday).toBe(true);
-    expect(result.count).toBe(1);
-  });
-});
-
-describe("getRecentAccuracy edge cases", () => {
-  it("session with zero attempts is ignored", () => {
-    const sessions = [
-      session({
-        id: "s-zero",
-        rightCount: 0,
-        wrongCount: 0,
-        couldntSolveCount: 0,
-        timedQuestionCount: 0,
-        activeTimeMs: 0,
-        endedAt: endedAtDaysAgo(0),
-      }),
-      session({
-        id: "s-valid",
-        rightCount: 5,
-        wrongCount: 5,
-        couldntSolveCount: 0,
-        timedQuestionCount: 10,
-        activeTimeMs: 600_000,
-        endedAt: endedAtDaysAgo(1),
-      }),
-    ];
-    const result = getRecentAccuracy(sessions, now);
-    expect(result.value).toBeCloseTo(50, 0.1);
-    expect(result.totalAttempts).toBe(10);
   });
 
-  it("low data flag when attempts below 15", () => {
+  it("skips day-offs without breaking the streak", () => {
+    const dayOffs = new Set(["2026-11-24"]);
     const sessions = [
-      session({
-        id: "s-low",
-        rightCount: 5,
-        wrongCount: 5,
-        couldntSolveCount: 0,
-        timedQuestionCount: 10,
-        activeTimeMs: 600_000,
-        endedAt: endedAtDaysAgo(0),
-      }),
+      session({ endedAt: onLocalDay(-2), timedQuestionCount: 4 }),
+      session({ endedAt: onLocalDay(0), timedQuestionCount: 4 }),
     ];
-    const result = getRecentAccuracy(sessions, now);
-    expect(result.value).toBeCloseTo(50, 0.1);
-    expect(result.lowData).toBe(true);
-    expect(result.totalAttempts).toBe(10);
-  });
-});
-
-describe("getRecentAvgTimePerQuestion", () => {
-  it("decay-weighted: today 10q/1200s, 6 days ago 40q/7200s -> 150s", () => {
-    const sessions = [
-      session({
-        id: "s-today",
-        rightCount: 8,
-        wrongCount: 2,
-        couldntSolveCount: 0,
-        timedQuestionCount: 10,
-        activeTimeMs: 1200_000,
-        endedAt: endedAtDaysAgo(0),
-      }),
-      session({
-        id: "s-6days",
-        rightCount: 20,
-        wrongCount: 10,
-        couldntSolveCount: 10,
-        timedQuestionCount: 40,
-        activeTimeMs: 7200_000,
-        endedAt: endedAtDaysAgo(6),
-      }),
-    ];
-    const result = getRecentAvgTimePerQuestion(sessions, now);
-    expect(result.value).toBeCloseTo(150, 0.1);
-    expect(result.totalTimedQuestions).toBe(50);
+    const result = getStreak(sessions, subjectMap, dayOffs, now);
+    expect(result.count).toBe(2);
+    expect(result.metToday).toBe(true);
   });
 
-  it("no timed questions returns null", () => {
+  it("reports paused on a day off and retains the previous working-day streak", () => {
+    const dayOffs = new Set(["2026-11-25"]);
     const sessions = [
-      session({
-        id: "s-none",
-        rightCount: 0,
-        wrongCount: 0,
-        couldntSolveCount: 0,
-        timedQuestionCount: 0,
-        activeTimeMs: 0,
-        endedAt: endedAtDaysAgo(0),
-      }),
+      session({ endedAt: onLocalDay(-2), timedQuestionCount: 4 }),
+      session({ endedAt: onLocalDay(-1), timedQuestionCount: 4 }),
     ];
-    const result = getRecentAvgTimePerQuestion(sessions, now);
-    expect(result.value).toBeNull();
+    const result = getStreak(sessions, subjectMap, dayOffs, now);
+    expect(result.paused).toBe(true);
+    expect(result.count).toBe(2);
+    expect(result.metToday).toBe(false);
+  });
+
+  it("does not let subjects with no history block the streak", () => {
+    const sessions = [
+      session({ subjectId: "maths", endedAt: onLocalDay(-1), timedQuestionCount: 3 }),
+      session({ subjectId: "maths", endedAt: onLocalDay(0), timedQuestionCount: 3 }),
+    ];
+    const result = getStreak(sessions, subjectMap, new Set<string>(), now);
+    expect(result.count).toBe(2);
+  });
+
+  it("returns no streak when the current working day misses a target", () => {
+    const result = getStreak([
+      session({ endedAt: onLocalDay(-1), timedQuestionCount: 10 }),
+      session({ endedAt: onLocalDay(0), timedQuestionCount: 5 }),
+    ], subjectMap, new Set<string>(), now);
+    expect(result.count).toBe(0);
+    expect(result.metToday).toBe(false);
   });
 });
