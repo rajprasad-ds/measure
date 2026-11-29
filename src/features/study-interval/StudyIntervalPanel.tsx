@@ -58,6 +58,11 @@ function toClock(value: number): string {
   return `${String(Math.floor(safe / 60)).padStart(2, "0")}:${String(safe % 60).padStart(2, "0")}`;
 }
 
+function toTimelineClock(value: number): string {
+  const safe = Math.max(0, Math.min(1439, Math.round(value)));
+  return `${String(Math.floor(safe / 60)).padStart(2, "0")}:${String(safe % 60).padStart(2, "0")}`;
+}
+
 function durationLabel(value: number): string {
   const safe = Math.max(0, Math.round(value));
   const hours = Math.floor(safe / 60);
@@ -279,8 +284,9 @@ export default function StudyIntervalPanel({ userId, sessions }: Props) {
   function updateTimelineGuide(event: ReactPointerEvent<HTMLDivElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
     const rawPercent = rect.width > 0 ? ((event.clientX - rect.left) / rect.width) * 100 : 0;
+    const preciseMinute = Math.max(0, Math.min(1439, Math.round((event.clientX - rect.left) / rect.width * 1440)));
     setTimelineGuide({
-      minute: timelineMinute(event),
+      minute: preciseMinute,
       percent: Math.max(2, Math.min(98, rawPercent)),
     });
   }
@@ -438,7 +444,7 @@ export default function StudyIntervalPanel({ userId, sessions }: Props) {
                   style={{ left: `${timelineGuide.percent}%` }}
                   aria-hidden="true"
                 >
-                  <span>{toClock(timelineGuide.minute)}</span>
+                  <span>{toTimelineClock(timelineGuide.minute)}</span>
                 </span>
               )}
               <div
