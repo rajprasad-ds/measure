@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Measure – redesign mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;900&display=swap">
+<style>
+:root{--bg:#141414;--card:#050505;--line:#262626;--text:#fff;--mute:#8d8d8d;--lime:#a3ff3c;--limeSoft:#bdff8a;--red:#ff3b3b;--green:#5fd35f;--blue:#34c8ff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+.app{max-width:430px;margin:0 auto;padding:14px 14px 110px;min-height:100vh}
+.screen{display:none}.screen.on{display:block}
+h1{font-size:34px;letter-spacing:-.02em;margin:6px 4px 14px;font-weight:800}
+.card{background:var(--card);border-radius:28px;padding:18px;margin-bottom:14px;border:1px solid var(--line)}
+.hero{background:#121214;border-radius:34px;overflow:hidden;margin-bottom:14px;border:1px solid var(--line)}
+.band{padding:22px 20px 16px;border-bottom:1px solid #232325}
+.hd{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:16px}
+#left{font-size:30px;font-weight:700;letter-spacing:-.02em}
+.sp{font-size:15px;color:#aaa}.sp em{font-style:normal;color:var(--lime);font-weight:700}
+.tracks{display:flex;gap:10px}
+.iv{min-width:0;text-align:center}
+.tk{position:relative;height:42px;border-radius:21px;background:#232325;overflow:hidden;border:2px solid transparent}
+.tk.cur{border-color:#e6e6e6}
+.tk.fut{background:#0b0b0c;border-color:#232325}
+.tk b{position:absolute;top:0;bottom:0;background:var(--lime)}
+.tk u{position:absolute;top:0;bottom:0;width:2px;background:#fff}
+.iv span{display:block;font-size:12px;color:#666;margin-top:8px}.iv span.on{color:#fff;font-weight:700}
+.gp{border:1px solid #1f7a3a;border-radius:34px;padding:12px 26px;text-align:center;min-width:150px}
+.gp.slow{border-color:#7a2a2a}
+.gp .v{display:flex;justify-content:center;align-items:baseline;gap:6px;font-size:26px;font-weight:700;line-height:1}
+.gp .v em{font-style:normal;font-size:13px;font-weight:700}
+.gp .lb{display:block;font-size:12px;color:#aaa;margin-top:5px}
+.inner{background:#0a0a0b;position:relative;padding:22px 12px 22px}
+.pills{display:flex;gap:8px;justify-content:center;margin:2px 0 18px}
+.pill{border:2px solid var(--green);border-radius:20px;padding:6px 14px;text-align:center;font-weight:700;font-size:20px}
+.pill small{display:block;font-size:10px;font-weight:600;color:var(--mute)}
+.pill.r{border-color:var(--red)}
+.big{display:grid;grid-template-columns:1fr 1px 1fr;gap:10px;align-items:center;text-align:center}
+.big .n{font-size:68px;font-weight:800;letter-spacing:-.03em;line-height:1}
+.big .l{font-size:12px;color:var(--mute);margin-bottom:4px}
+.big .sub{display:flex;justify-content:center;gap:12px;font-size:20px;font-weight:700;margin-top:6px}
+.big .sub small{display:block;font-size:10px;font-weight:500;color:var(--mute)}
+.vr{width:1px;height:90px;background:linear-gradient(transparent,#555,transparent)}
+.g{color:var(--green)}.r{color:var(--red)}.m{color:var(--mute)}
+.title{font-size:30px;font-weight:800;text-align:center;line-height:1.15;margin:10px 0 18px}
+.cta{display:flex;align-items:center;justify-content:space-between;background:var(--lime);color:#000;border:0;border-radius:40px;padding:7px 7px 7px 28px;font-size:26px;font-weight:800;width:100%;cursor:pointer;font-family:inherit}
+.cta .ic{width:54px;height:54px;border-radius:50%;background:var(--limeSoft);border:1px solid #6aa82e;display:grid;place-items:center;font-size:30px;font-weight:400}
+.cta.off{background:#2a2a2a;color:#666;pointer-events:none}.cta.off .ic{background:#333;border-color:#444}
+.sec{font-size:13px;color:var(--mute);text-align:center;margin:20px 0 10px;font-weight:600}
+.row{display:flex;align-items:center;gap:12px;background:#111;border:1px solid var(--line);border-radius:22px;padding:12px 14px;margin-bottom:8px}
+.row .t{flex:1;min-width:0}.row b{display:block;font-size:16px}.row span{font-size:12px;color:var(--mute)}
+.row .st{text-align:center;font-size:20px;font-weight:700}.row .st small{display:block;font-size:10px;color:var(--mute);font-weight:500}
+.sync{display:flex;align-items:center;gap:12px;border-radius:22px;padding:12px 16px;margin-bottom:14px;background:var(--card);border:1px solid var(--line);cursor:pointer;width:100%;color:inherit;font-family:inherit;text-align:left}
+.sync b{display:block;font-size:15px}.sync span{font-size:12px;color:var(--mute)}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--lime);box-shadow:0 0 10px var(--lime)}
+.pick{background:var(--card);border-radius:34px;border:1px solid var(--line);overflow:hidden}
+.pick .top{background:var(--lime);color:#000;text-align:center;font-weight:800;font-size:15px;padding:12px}
+.pick h2{color:var(--lime);text-align:center;font-size:26px;margin:14px 0 6px}
+.opt{display:flex;align-items:center;justify-content:space-between;width:calc(100% - 20px);margin:4px 10px;background:none;border:0;color:#fff;font-size:34px;font-weight:800;text-align:left;padding:10px 16px;border-radius:40px;font-family:inherit;cursor:pointer;letter-spacing:-.02em}
+.opt.sel{background:var(--lime);color:#000}
+.opt .ar{width:46px;height:46px;border-radius:50%;background:var(--limeSoft);display:none;place-items:center;font-size:22px;font-weight:400}
+.opt.sel .ar{display:grid}
+.opt.ch{font-size:19px;letter-spacing:0}
+.search{width:calc(100% - 20px);margin:6px 10px 10px;background:#111;border:1px solid var(--line);border-radius:30px;color:#fff;padding:14px 18px;font-size:16px;font-family:inherit}
+.chips{display:flex;flex-wrap:wrap;gap:8px;padding:6px 12px 12px;justify-content:center}
+.chip{border:1px solid #3a3a3a;background:none;color:#fff;border-radius:30px;padding:12px 20px;font-size:17px;font-weight:700;font-family:inherit;cursor:pointer}
+.chip.sel{background:var(--lime);color:#000;border-color:var(--lime)}
+.cancel{display:flex;align-items:center;justify-content:center;gap:12px;margin:18px auto 0;background:#c80000;border:1px solid #f33;color:#6b0000;font-weight:800;font-size:19px;border-radius:30px;padding:8px 8px 8px 34px;font-family:inherit;cursor:pointer}
+.cancel i{width:40px;height:40px;border-radius:50%;background:#ff3636;display:grid;place-items:center;font-style:normal;color:#6b0000;font-size:22px}
+.seg{display:flex;gap:6px;background:#0c0c0c;border:1px solid var(--line);border-radius:30px;padding:5px;margin-bottom:12px}
+.seg button{flex:1;border:0;background:none;color:var(--mute);font-weight:700;font-size:14px;padding:10px;border-radius:24px;font-family:inherit;cursor:pointer}
+.seg button.on{background:var(--lime);color:#000}
+.empty{border:1px dashed #3a3a3a;border-radius:24px;padding:26px;text-align:center;color:var(--mute);font-size:14px}
+.rings{flex:none}
+.mt{display:flex;align-items:center;gap:7px;font-size:12px;color:#ccc;margin-top:5px}
+.mt i{width:7px;height:7px;border-radius:50%;flex:none}
+.stt{font-size:13px;font-weight:700;color:var(--lime);margin-top:8px}
+.stt.w{color:#ffb020}
+.drive{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:12px 14px;margin-bottom:12px}
+.drive b{display:block;font-size:15px}.drive span{font-size:12px;color:var(--mute)}
+.drive .dt{width:10px;height:10px;border-radius:50%;flex:none}
+.btn-s{margin-left:auto;background:var(--lime);color:#000;border:0;border-radius:20px;padding:9px 16px;font-weight:700;font-size:13px;font-family:inherit;cursor:pointer;flex:none}
+.btn-s.btn-g{background:none;color:var(--mute);border:1px solid #3a3a3a}
+.legend{display:flex;gap:16px;justify-content:center;font-size:12px;color:var(--mute);margin:6px 0 14px}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom,0px));width:calc(100% - 28px);max-width:402px;display:flex;background:rgba(30,30,30,.82);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border:1px solid #333;border-radius:34px;padding:6px;z-index:5}
+nav button{flex:1;border:0;background:none;color:var(--mute);font-size:11px;font-weight:600;padding:8px 0 6px;border-radius:26px;font-family:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px}
+nav button b{font-size:19px;font-weight:400;line-height:1}
+nav button.on{color:var(--lime);background:#222}
+nav.hide{display:none}
+.note{font-size:11px;color:#666;text-align:center;margin-top:20px}
+button:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+.top2,.bot{display:flex;gap:10px;justify-content:center}
+.top2{margin-bottom:22px}.bot{margin-top:22px}
+.kp{display:flex;align-items:center;gap:8px;border:2px solid var(--green);border-radius:26px;padding:7px 14px 6px 12px}
+.kp.slow{border-color:var(--red)}.kp.grey{border-color:#555}
+.kp svg{flex:none}
+.kp .v{display:flex;align-items:baseline;gap:4px;font-size:26px;font-weight:700;line-height:1}
+.kp .v em{font-style:normal;font-size:11px;font-weight:700}
+.kp .lb{display:block;font-size:9px;color:#bbb;font-weight:500;margin-top:3px;text-align:center}
+.kp .sep{width:1px;align-self:stretch;background:#555;margin:0 4px}
+.kp .hi{display:block;font-size:9px;color:var(--green);font-weight:500}
+.kp .v2{display:block;font-size:22px;font-weight:700;color:#aaa;line-height:1.1}
+.cols{display:grid;grid-template-columns:1fr 1px 1fr;align-items:center;text-align:center;gap:4px}
+.cols .lb{font-size:13px;color:#ddd;font-weight:500}
+.cols .n{font-size:64px;font-weight:900;letter-spacing:-.03em;line-height:1.05}
+.tri{display:flex;justify-content:center;gap:14px;margin-top:4px;font-size:18px;font-weight:700}
+.tri small{display:block;font-size:9px;font-weight:500;color:inherit}
+.hist{background:#0e0e0e;border-radius:26px;padding:12px;max-height:230px;overflow-y:auto}
+.hrow{display:grid;grid-template-columns:1.2fr 1fr .9fr 1.1fr;align-items:center;border:1px solid #333;border-radius:26px;padding:10px 0;margin-bottom:8px;text-align:center}
+.hrow>div{padding:0 6px;border-left:1px solid #333;min-width:0}
+.hrow>div:first-child{border:0;text-align:left;padding-left:16px}
+.hrow b{display:block;font-size:20px;font-weight:700}
+.hrow .sb{display:block;color:#888;font-size:13px;font-weight:700}
+.hrow .pl{display:block;color:var(--green);font-size:11px;font-weight:700;margin-top:4px}
+.hrow .u{display:block;color:var(--red);font-size:10px;font-weight:700}
+.hrow .nn{display:block;font-size:26px;font-weight:700;line-height:1.05}
+.hrow .tl{display:block;font-size:8px;color:#ccc}
+/* setup flow: same language as Home (dark cards, thin borders, lime only for progress and the main action) */
+.pick{background:#0a0a0b;border-radius:34px;border:1px solid var(--line);overflow:hidden}
+.pick .top{background:#121214;color:#fff;text-align:left;font-weight:700;font-size:26px;letter-spacing:-.02em;padding:22px 20px 14px}
+.prog{display:flex;gap:6px;padding:0 20px 18px;background:#121214;border-bottom:1px solid #232325}
+.prog i{flex:1;height:4px;border-radius:2px;background:#2a2a2c;transition:background .3s}
+.prog i.on{background:var(--lime)}
+.pick h2{color:#aaa;text-align:left;font-size:15px;font-weight:500;margin:18px 20px 12px}
+.opt{width:calc(100% - 24px);margin:0 12px 8px;background:#101012;border:1px solid #2a2a2a;border-radius:26px;color:#fff;font-size:22px;font-weight:500;padding:16px 18px;letter-spacing:-.01em}
+.opt.sel{background:#101012;color:#fff;border-color:var(--lime)}
+.opt.ch{font-size:17px}
+.opt .ar{display:grid;width:28px;height:28px;border-radius:50%;background:none;color:#666;font-size:20px}
+.opt.sel .ar{display:grid;background:var(--lime);color:#000;font-size:16px}
+.pick .search{width:calc(100% - 24px);margin:0 12px 12px;background:#101012;border:1px solid #2a2a2a;border-radius:26px;padding:15px 18px}
+.chips{justify-content:flex-start;padding:0 12px 16px}
+.chip{border:1px solid #2a2a2a;background:#101012;border-radius:26px;padding:14px 20px;font-size:16px;font-weight:500}
+.chip.sel{background:#101012;border-color:var(--lime);color:var(--lime)}
+.cancel{display:block;margin:16px auto 0;background:none;border:1px solid #4a2222;color:#ff6b6b;padding:12px 26px;font-size:15px;font-weight:700;border-radius:26px;font-family:inherit;cursor:pointer}
+.bk{background:#121214;padding:16px 14px 0}
+.back{background:none;border:0;color:var(--lime);font-size:16px;font-weight:500;font-family:inherit;cursor:pointer;padding:6px 8px 6px 4px}
+.lbl{display:block;font-size:13px;color:#aaa;margin:6px 20px 8px;font-weight:500}
+.ta{display:block;width:calc(100% - 24px);margin:0 12px 14px;min-height:96px;resize:vertical;background:#101012;border:1px solid #2a2a2a;border-radius:22px;color:#fff;padding:14px 16px;font-size:16px;font-family:inherit}
+.ta:focus,.pick .search:focus{outline:none;border-color:var(--lime)}
+.photo{display:flex;align-items:center;justify-content:space-between;width:calc(100% - 24px);margin:0 12px 6px;background:none;border:1px dashed #3a3a3a;border-radius:22px;color:#ccc;padding:14px 16px;font-size:15px;font-family:inherit;cursor:pointer;text-align:left}
+.photo .m{font-size:12px}
+.photo.on{border-style:solid;border-color:var(--blue);color:#fff}
+.fx{padding:0 12px 16px}
+.mini{font-size:12px;color:#8d8d8d;margin:2px 20px 12px}
+.done{text-align:center;padding:30px 16px 14px}
+.done .ck{width:64px;height:64px;border-radius:50%;background:var(--lime);color:#000;display:grid;place-items:center;font-size:32px;margin:0 auto 14px}
+.done h3{margin:0 0 6px;font-size:24px}.done p{margin:0 0 18px;color:#aaa;font-size:14px}
+.prev{text-align:left;background:#101012;border:1px solid #2a2a2a;border-radius:22px;padding:14px 16px;margin-bottom:16px}
+.prev small{display:block;color:#888;font-size:11px;margin-bottom:3px}
+.prev b{display:block;font-size:16px;font-weight:500;margin-bottom:10px;white-space:pre-wrap}
+.ghost{display:block;margin:10px auto 0;background:none;border:0;color:#aaa;font-size:15px;font-weight:500;font-family:inherit;cursor:pointer;padding:10px}
+.drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:calc(100% - 24px);margin:0 12px 12px;min-height:210px;background:#101012;border:1.5px dashed #3a3a3a;border-radius:26px;color:#fff;font-family:inherit;cursor:pointer}
+.drop .dc{width:56px;height:56px;border-radius:50%;background:var(--lime);color:#000;display:grid;place-items:center;font-size:32px;margin-bottom:8px}
+.drop b{font-size:18px;font-weight:700}.drop span:last-child{font-size:13px;color:#888}
+.shot{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;margin:0 12px 12px;min-height:210px;background:linear-gradient(160deg,#16222a,#0e1418);border:1px solid var(--blue);border-radius:26px;text-align:center}
+.shot .gl{font-size:44px;color:var(--blue);line-height:1}.shot b{font-size:17px;margin-top:6px}.shot span{font-size:12px;color:#8d8d8d}
+.shot .sa{display:flex;gap:8px;margin-top:12px}
+.shot .sa button{background:none;border:1px solid #3a3a3a;color:#ddd;border-radius:20px;padding:8px 16px;font-size:13px;font-weight:500;font-family:inherit;cursor:pointer}
+.addtx{display:block;width:calc(100% - 24px);margin:0 12px 12px;background:none;border:0;color:var(--lime);text-align:left;padding:10px 8px;font-size:15px;font-weight:500;font-family:inherit;cursor:pointer}
+.addtx em{font-style:normal;color:#777;font-size:12px;margin-left:6px}
+.tx{display:block;width:calc(100% - 24px);margin:0 12px 14px;background:#101012;border:1px solid #2a2a2a;border-radius:22px;color:#fff;text-align:left;padding:12px 16px;font-size:16px;font-family:inherit;cursor:pointer;white-space:pre-wrap}
+.tx small{display:block;font-size:11px;color:#888;margin-bottom:3px}
+.pvp{background:#16222a;border:1px solid var(--blue);border-radius:14px;color:var(--blue);padding:10px 12px;font-size:13px;margin-bottom:10px}
+.fc{display:block;perspective:1100px;background:none;border:0;padding:0;cursor:pointer;width:100%;max-width:300px;aspect-ratio:4/5;margin:0 auto 10px;font-family:inherit;color:inherit}
+.fc .in{display:block;position:relative;width:100%;height:100%;transition:transform .6s cubic-bezier(.3,.7,.2,1);transform-style:preserve-3d}
+.fc.flip .in{transform:rotateY(180deg)}
+.face{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:18px;border-radius:28px;-webkit-backface-visibility:hidden;backface-visibility:hidden;text-align:left}
+.face.front{background:linear-gradient(160deg,#1b1b1e,#0c0c0d);border:1px solid #333;box-shadow:0 18px 40px rgba(0,0,0,.55)}
+.face.back{background:var(--lime);color:#000;transform:rotateY(180deg);box-shadow:0 18px 40px rgba(163,255,60,.18)}
+.ct{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700}
+.kd{border:1px solid currentColor;border-radius:14px;padding:4px 10px}.front .kd{color:var(--lime)}
+.sd{opacity:.6}
+.cb{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:10px 0}
+.cb p{margin:0;font-size:22px;font-weight:700;line-height:1.25;letter-spacing:-.01em;white-space:pre-wrap}
+.cp{width:100%;flex:1;max-height:62%;border-radius:18px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:40px}
+.cp span{font-size:12px;margin-top:2px}
+.front .cp{background:#16222a;color:var(--blue)}.back .cp{background:rgba(0,0,0,.1)}
+.cf{font-size:11px;opacity:.55;text-align:center}
+.hint{text-align:center;font-size:12px;color:#777;margin-bottom:18px}
+@media (prefers-reduced-motion:reduce){.fc .in{transition:none}}
+.chips2{display:flex;gap:8px;overflow-x:auto;margin-bottom:16px;padding-bottom:2px}
+.chips2 button{flex:none;border:1px solid #2a2a2a;background:#101012;color:#ccc;border-radius:22px;padding:9px 16px;font-size:14px;font-weight:500;font-family:inherit;cursor:pointer}
+.chips2 button.on{border-color:var(--lime);color:var(--lime)}
+.gh{display:flex;justify-content:space-between;color:#aaa;font-size:13px;font-weight:500;margin:6px 6px 10px}
+.fgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:20px}
+.fgrid .fc{max-width:none;margin:0}
+.fgrid .face{padding:12px;border-radius:22px}
+.fgrid .cb p{font-size:14px;line-height:1.3}
+.fgrid .cp{font-size:28px}.fgrid .kd{padding:3px 8px;font-size:10px}.fgrid .ct{font-size:10px}.fgrid .cf{font-size:9px}
+.qc{display:flex;gap:12px;background:#101012;border:1px solid #2a2a2a;border-radius:24px;padding:12px;margin-bottom:10px}
+.qt{flex:none;width:64px;height:64px;border-radius:16px;background:#16222a;color:var(--blue);display:grid;place-items:center;font-size:26px}
+.qb{min-width:0}.qb b{display:block;font-size:15px;font-weight:500;line-height:1.3}
+.qb>span{display:block;font-size:12px;color:#888;margin:3px 0 8px}
+.tg{display:flex;flex-wrap:wrap;gap:6px}
+.tg i{font-style:normal;font-size:11px;border:1px solid #333;border-radius:12px;padding:3px 9px;color:#bbb}
+.tg i.Easy{color:var(--green);border-color:#1f5a2e}.tg i.Medium{color:#ffb020;border-color:#6b4a10}.tg i.Hard{color:var(--red);border-color:#6b2020}
+</style>
+</head>
+<body>
+<div class="app">
+
+<!-- HOME -->
+<section class="screen on" id="home">
+  <div class="hero">
+    <div class="band"><div class="hd"><span id="left"></span><span class="sp" id="spent"></span></div><div class="tracks" id="dots" role="img"></div></div>
+    <div class="inner">
+      <div class="top2">
+        <div class="gp slow"><div class="v">3:50<em class="r">+0:25</em></div><span class="lb">avg time per question</span></div>
+        <div class="gp"><div class="v">85%<em class="g">+2%</em></div><span class="lb">Accuracy</span></div>
+      </div>
+      <div class="cols">
+        <div><div class="lb">question practiced</div><div class="n">801</div><div class="tri"><span class="g">400<small>Right</small></span><span class="r">200<small>wrong</small></span><span class="m">201<small>couldn't solve</small></span></div></div>
+        <div class="vr"></div>
+        <div><div class="lb">facts added</div><div class="n">300</div><div class="tri"><span class="g">0<small>remembered</small></span><span class="r">300<small>not remembered</small></span></div></div>
+      </div>
+      <div class="bot">
+        <div class="kp"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5fd35f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6l2 2 3-3M3 14l2 2 3-3M12 7h9M12 15h9"/></svg><div><div class="v">40%<em class="g">+0.5</em></div><span class="lb">syllabus covered</span></div></div>
+        <div class="kp grey"><svg width="24" height="24" viewBox="0 0 24 24" fill="#fff"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-4 2-7 2 1 3 2 4-5z"/></svg><span class="v">3</span><i class="sep"></i><div><span class="hi">Highest</span><span class="v2">6</span></div></div>
+      </div>
+    </div>
+  </div>
+  <button class="sync" data-go="sync"><span class="dot"></span><div><b>All data synced</b><span>Sessions and photos are backed up</span></div></button>
+  <div class="card">
+    <div class="title">Start New<br>Practice Session</div>
+    <button class="cta" data-go="setup">Create <span class="ic">+</span></button>
+    <div class="sec">Today's Practice History</div>
+    <div class="hist">
+      <div class="hrow"><div><b>Physics</b><span class="sb">mechanics</span><span class="pl">60 min</span></div><div><span class="u">45 min</span><span class="nn">15</span><span class="tl">total attempt</span></div><div><span class="nn">85%</span><span class="tl">Accuracy</span></div><div><span class="nn">2:50</span><span class="tl">avg time per question</span></div></div>
+      <div class="hrow"><div><b>Maths</b><span class="sb">vector algebra</span><span class="pl">45 min</span></div><div><span class="u">32 min</span><span class="nn">9</span><span class="tl">total attempt</span></div><div><span class="nn">56%</span><span class="tl">Accuracy</span></div><div><span class="nn">3:32</span><span class="tl">avg time per question</span></div></div>
+      <div class="hrow"><div><b>Chemistry</b><span class="sb">atomic structure</span><span class="pl">30 min</span></div><div><span class="u">28 min</span><span class="nn">7</span><span class="tl">total attempt</span></div><div><span class="nn">71%</span><span class="tl">Accuracy</span></div><div><span class="nn">4:00</span><span class="tl">avg time per question</span></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- SETUP -->
+<section class="screen" id="setup">
+  <div class="pick">
+    <div class="bk" id="bk" hidden><button class="back" id="back">‹ Back</button></div>
+    <div class="top" id="stepLabel">New practice session</div>
+    <div class="prog" id="prog"><i class="on"></i><i></i><i></i></div>
+    <div id="step1">
+      <h2>Choose subject</h2>
+      <button class="opt" data-sub="Physics">Physics<span class="ar">→</span></button>
+      <button class="opt" data-sub="Maths">Maths<span class="ar">→</span></button>
+      <button class="opt" data-sub="Chemistry">Chemistry<span class="ar">→</span></button>
+      <button class="opt" data-sub="Mixed">Mixed<span class="ar">→</span></button>
+      <div style="height:10px"></div>
+    </div>
+    <div id="step2" hidden>
+      <h2>Choose chapter</h2>
+      <input class="search" id="q" placeholder="Search chapters" aria-label="Search chapters">
+      <div id="chapters"></div>
+      <div style="height:10px"></div>
+    </div>
+    <div id="step3" hidden>
+      <h2>How long?</h2>
+      <div class="chips" id="dur"></div>
+      <div style="padding:6px 12px 16px"><button class="cta" id="start">Start <span class="ic">→</span></button></div>
+    </div>
+  </div>
+  <button class="cancel" id="cancel">Cancel session</button>
+</section>
+
+<!-- HISTORY -->
+<section class="screen" id="history">
+  <h1>History</h1>
+  <div class="row"><div class="t"><b>Limit, Continuity and Differentiability</b><span>Maths · today</span></div><div class="st">4<small>timed</small></div><div class="st g">1<small>right</small></div></div>
+  <div class="row"><div class="t"><b>Binomial Theorem</b><span>Maths · today</span></div><div class="st">3<small>timed</small></div><div class="st g">2<small>right</small></div></div>
+  <div class="row"><div class="t"><b>Vector Algebra</b><span>Maths · today</span></div><div class="st">3<small>timed</small></div><div class="st g">1<small>right</small></div></div>
+  <div class="row"><div class="t"><b>Atomic Structure</b><span>Chemistry · today</span></div><div class="st">3<small>timed</small></div><div class="st g">1<small>right</small></div></div>
+  <div class="row"><div class="t"><b>Units and Measurements</b><span>Physics · yesterday</span></div><div class="st">4<small>timed</small></div><div class="st g">2<small>right</small></div></div>
+  <div class="note">Sample data</div>
+</section>
+
+<!-- CARDS -->
+<section class="screen" id="cards">
+  <h1>Cards</h1>
+  <div class="seg" id="cseg"><button class="on" data-k="all">All</button><button data-k="q">Questions</button><button data-k="f">Facts</button></div>
+  <input class="search" id="cq" style="width:100%;margin:0 0 10px" placeholder="Search cards, chapters, topics" aria-label="Search cards">
+  <div class="chips2" id="csub"><button class="on" data-s="">All subjects</button><button data-s="Maths">Maths</button><button data-s="Physics">Physics</button><button data-s="Chemistry">Chemistry</button></div>
+  <div id="cres"></div>
+  <div style="margin-top:14px"><button class="cta" data-go="fact" style="font-size:20px">New fact card <span class="ic" style="width:44px;height:44px">+</span></button></div>
+</section>
+
+<!-- NEW FACT CARD -->
+<section class="screen" id="fact">
+  <div class="pick">
+    <div class="bk" id="fbk" hidden><button class="back" id="fback">‹ Back</button></div>
+    <div class="top" id="ftitle">New fact card</div>
+    <div class="prog" id="fprog"></div>
+    <div id="fbody"></div>
+  </div>
+  <button class="cancel" id="fcancel">Cancel</button>
+</section>
+
+<!-- SYNC -->
+<section class="screen" id="sync">
+  <h1>Sync</h1>
+  <div class="drive" id="drive"></div>
+  <div class="legend"><span><i style="background:var(--green)"></i>Supabase data</span><span><i style="background:var(--blue)"></i>Google Drive photos</span></div>
+  <div class="card" style="padding:14px">
+    <div class="row" id="s1"></div>
+    <div class="row" id="s2"></div>
+    <div class="row" id="s3"></div>
+  </div>
+  <div class="sec" style="text-align:left">Completed · 13</div>
+  <div class="note">Sample data. Inner ring is dashed when a session has no photos.</div>
+</section>
+
+</div>
+
+<nav id="nav">
+  <button class="on" data-go="home"><b>◉</b>Home</button>
+  <button data-go="cards"><b>▤</b>Cards</button>
+  <button data-go="history"><b>☰</b>History</button>
+  <button data-go="sync"><b>⟳</b>Sync</button>
+</nav>
+
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+function go(id){
+  $$('.screen').forEach(s=>s.classList.toggle('on',s.id===id));
+  $$('nav button').forEach(b=>b.classList.toggle('on',b.dataset.go===id));
+  $('#nav').classList.toggle('hide',id==='setup'||id==='fact');
+  window.scrollTo(0,0);
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(b)go(b.dataset.go)});
+
+const chapters={Physics:['Units and Measurements','Kinematics','Laws of Motion','Work, Energy and Power','Rotational Motion','Thermodynamics'],
+Maths:['Sets, Relations and Functions','Complex Numbers and Quadratic Equations','Matrices and Determinants','Binomial Theorem','Vector Algebra','Limit, Continuity and Differentiability'],
+Chemistry:['Atomic Structure','Chemical Bonding','Equilibrium','Thermodynamics','Organic Basics'],Mixed:['Mixed practice']};
+let sub='',chap='',dur=60;
+let cur=1;
+function step(n){cur=n;$('#bk').hidden=n===1;[1,2,3].forEach(i=>$('#step'+i).hidden=i!==n);
+  $('#stepLabel').textContent=n===1?'New practice session':sub+(chap?' · '+chap:'');
+  $$('#prog i').forEach((e,k)=>e.classList.toggle('on',k<n))}
+function listChapters(){
+  const q=$('#q').value.toLowerCase();
+  $('#chapters').innerHTML=(chapters[sub]||[]).filter(c=>c.toLowerCase().includes(q))
+   .map(c=>`<button class="opt ch${c===chap?' sel':''}" data-ch="${c}">${c}<span class="ar">→</span></button>`).join('')||'<div class="empty" style="margin:10px">No chapter matches.</div>';
+}
+$$('[data-sub]').forEach(b=>b.onclick=()=>{
+  $$('[data-sub]').forEach(x=>x.classList.remove('sel'));b.classList.add('sel');sub=b.dataset.sub;chap='';
+  setTimeout(()=>{$('#q').value='';listChapters();step(2)},180)});
+$('#chapters').onclick=e=>{const b=e.target.closest('[data-ch]');if(!b)return;
+  b.classList.add('sel');chap=b.dataset.ch;setTimeout(()=>step(3),180)};
+$('#q').oninput=listChapters;
+$('#back').onclick=()=>step(cur-1);
+
+// ---- New fact card flow: subject > chapter > topics > kind > front > back > saved ----
+const KINDS=['Fact','Formula','Reaction','Misconception','Trap'];
+const TOPS={'Binomial Theorem':['General term','Middle term','Binomial coefficients','Applications'],'Vector Algebra':['Dot product','Cross product','Scalar triple product','Projections'],'Atomic Structure':['Bohr model','Quantum numbers','Electronic configuration','Spectra'],'Units and Measurements':['Dimensions','Significant figures','Errors']};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let F,fs;
+const ok=s=>F[s+'Photo']||F[s].trim()!=='';
+function fChaps(){const q=($('#fq')?$('#fq').value:'').toLowerCase();
+ const l=(chapters[F.sub]||[]).filter(c=>c.toLowerCase().includes(q));
+ return l.map(c=>`<button class="opt ch${c===F.chap?' sel':''}" data-a="chap" data-v="${esc(c)}">${esc(c)}<span class="ar">›</span></button>`).join('')||'<div class="empty" style="margin:0 12px 12px">No chapter matches.</div>'}
+function fSaveState(){const s=$('#fsave');if(s)s.classList.toggle('off',!ok(fs===5?'front':'back'))}
+function fReset(){F={sub:'',chap:'',tops:[],kind:'',front:'',back:'',frontPhoto:false,backPhoto:false,frontOpen:false,backOpen:false};fs=1;fDraw()}
+function fSide(side){
+ const f=side==='front',lab=f?'Recall prompt':'Text answer';
+ const photo=F[side+'Photo']
+  ?`<div class="shot"><div class="gl">▣</div><b>Photo added</b><span>Stays on this device until you save</span><div class="sa"><button data-a="photo" data-v="${side}">Replace</button><button data-a="unphoto" data-v="${side}">Remove</button></div></div>`
+  :`<button class="drop" data-a="photo" data-v="${side}"><span class="dc">+</span><b>Add photo</b><span>Take a picture or choose one</span></button>`;
+ const text=F[side+'Open']
+  ?`<textarea class="ta" id="ft" data-f="${side}" placeholder="${lab}" aria-label="${lab}">${esc(F[side])}</textarea>`
+  :F[side].trim()
+   ?`<button class="tx" data-a="opentext" data-v="${side}"><small>${lab}</small>${esc(F[side])}</button>`
+   :`<button class="addtx" data-a="opentext" data-v="${side}">+ ${f?'Add a recall prompt':'Add a text answer'} <em>optional</em></button>`;
+ return `<h2>${f?'Front of the card':'Back of the card'}</h2><div class="mini">Side ${f?1:2} of 2 · ${f?'what you see when you try to recall':'what you check yourself against'}</div>${photo}${text}<div class="fx"><button class="cta${ok(side)?'':' off'}" id="fsave" data-a="${f?'next2':'save'}" style="font-size:20px">${f?'Continue':'Save card'} <span class="ic" style="width:44px;height:44px;font-size:24px">${f?'→':'✓'}</span></button></div>`}
+function fFace(side){const f=side==='front';
+ const body=(F[side+'Photo']?'<span class="cp">▣<span>Photo</span></span>':'')+(F[side].trim()?`<p>${esc(F[side])}</p>`:'');
+ return `<span class="face ${side}"><span class="ct"><span class="kd">${esc(F.kind)}</span><span class="sd">${f?'Front':'Back'}</span></span><span class="cb">${body}</span><span class="cf">${esc(F.sub)} · ${esc(F.chap)}</span></span>`}
+function fcard(){return `<button class="fc" id="fc" data-a="flip" aria-label="Fact card. Tap to flip."><span class="in">${fFace('front')}${fFace('back')}</span></button><div class="hint">Tap the card to flip it</div>`}
+function pv(side){return `<small>${side==='front'?'Front':'Back'}</small>`+(F[side+'Photo']?'<div class="pvp">▣ Photo</div>':'')+(F[side].trim()?`<b>${esc(F[side])}</b>`:'')}
+function fDraw(){
+ const b=$('#fbody'),big='style="font-size:20px"',ic='class="ic" style="width:44px;height:44px;font-size:24px"';
+ $('#fprog').style.display=fs===7?'none':'flex';
+ $('#fprog').innerHTML=[1,2,3,4,5,6].map(k=>`<i class="${k<=fs?'on':''}"></i>`).join('');
+ $('#fbk').hidden=fs===1||fs===7;
+ $('#fcancel').style.display=fs===7?'none':'block';
+ $('#ftitle').textContent=fs>=3&&fs<7?F.sub+' · '+F.chap:'New fact card';
+ if(fs===1)b.innerHTML='<h2>Choose subject</h2>'+['Physics','Maths','Chemistry'].map(s=>`<button class="opt${F.sub===s?' sel':''}" data-a="sub" data-v="${s}">${s}<span class="ar">›</span></button>`).join('')+'<div style="height:8px"></div>';
+ else if(fs===2)b.innerHTML='<h2>Choose chapter</h2><input class="search" id="fq" placeholder="Search chapters" aria-label="Search chapters"><div id="flist">'+fChaps()+'</div><div style="height:8px"></div>';
+ else if(fs===3){const t=TOPS[F.chap]||['Basics','Key results','Applications','Common errors'];
+  b.innerHTML='<h2>Choose topics</h2><div class="mini">Pick one or more.</div><div class="chips">'+t.map(x=>`<button class="chip${F.tops.includes(x)?' sel':''}" data-a="top" data-v="${esc(x)}">${esc(x)}</button>`).join('')+`</div><div class="fx"><button class="cta${F.tops.length?'':' off'}" data-a="next" ${big}>Continue <span ${ic}>→</span></button></div>`}
+ else if(fs===4)b.innerHTML='<h2>What kind of card is it?</h2>'+KINDS.map(k=>`<button class="opt ch${F.kind===k?' sel':''}" data-a="kind" data-v="${k}">${k}<span class="ar">›</span></button>`).join('')+'<div style="height:8px"></div>';
+ else if(fs===5||fs===6)b.innerHTML=fSide(fs===5?'front':'back');
+ else b.innerHTML=`<div class="done"><div class="ck">✓</div><h3>Fact card saved</h3><p>Saved on this device. It backs up the next time you sync.</p>${fcard()}<button class="cta" data-a="again" ${big}>Add another <span ${ic}>+</span></button><button class="ghost" data-a="finish">Back to cards</button></div>`;
+}
+function fAct(a,v){
+ if(a==='flip'){$('#fc').classList.toggle('flip');return}
+ if(a==='sub'){F.sub=v;F.chap='';F.tops=[];fs=2}
+ else if(a==='chap'){F.chap=v;F.tops=[];fs=3}
+ else if(a==='top'){F.tops=F.tops.includes(v)?F.tops.filter(x=>x!==v):[...F.tops,v]}
+ else if(a==='next'){if(!F.tops.length)return;fs=4}
+ else if(a==='kind'){F.kind=v;fs=5}
+ else if(a==='photo')F[v+'Photo']=true;
+ else if(a==='unphoto')F[v+'Photo']=false;
+ else if(a==='opentext')F[v+'Open']=true;
+ else if(a==='next2'){if(!ok('front'))return;fs=6}
+ else if(a==='save'){if(!ok('back'))return;fs=7}
+ else if(a==='again'){fReset();return}
+ else if(a==='finish'){fReset();go('cards');return}
+ fDraw();
+ if(a==='opentext'){const t=$('#ft');if(t)t.focus()}}
+$('#fbody').onclick=e=>{const t=e.target.closest('[data-a]');if(t)fAct(t.dataset.a,t.dataset.v)};
+$('#fbody').oninput=e=>{const t=e.target;if(t.dataset.f){F[t.dataset.f]=t.value;fSaveState()}else if(t.id==='fq')$('#flist').innerHTML=fChaps()};
+$('#fback').onclick=()=>{fs=Math.max(1,fs-1);fDraw()};
+$('#fcancel').onclick=()=>{fReset();go('cards')};
+
+// ---- Cards tab: working filter, search and flippable fact cards (sample data) ----
+const FACTS=[
+ {k:'Formula',s:'Maths',c:'Binomial Theorem',t:'General term',f:'General term of (x + a)^n',b:'T(r+1) = nCr · x^(n−r) · a^r'},
+ {k:'Formula',s:'Maths',c:'Vector Algebra',t:'Dot product',f:'a · b in terms of the angle',b:'|a||b| cos θ',bp:1},
+ {k:'Fact',s:'Chemistry',c:'Atomic Structure',t:'Quantum numbers',f:'Max electrons in a subshell',b:'2(2l + 1)'},
+ {k:'Trap',s:'Maths',c:'Limit, Continuity and Differentiability',t:'Limits',f:'Is lim sin x / x = 1 for any x → a?',b:'Only as x → 0, with x in radians'},
+ {k:'Reaction',s:'Chemistry',c:'Organic Basics',t:'Addition reactions',f:'HBr adds to propene. Product?',b:'2-bromopropane (Markovnikov)'},
+ {k:'Misconception',s:'Physics',c:'Laws of Motion',t:'Newton\'s first law',f:'Does constant motion need a net force?',b:'No. Constant velocity means zero net force'},
+ {k:'Formula',s:'Physics',c:'Kinematics',t:'Equations of motion',f:'Displacement in the nth second',b:'s_n = u + a(2n − 1)/2',fp:1},
+ {k:'Fact',s:'Chemistry',c:'Chemical Bonding',t:'Bond order',f:'Bond order of O₂',b:'2 (paramagnetic)'}];
+const QS=[
+ {s:'Maths',c:'Limit, Continuity and Differentiability',t:'Limits',d:'Hard',o:'Wrong',cause:'Forgot a formula',txt:'Evaluate lim x→0 (1 − cos 2x) / x²'},
+ {s:'Maths',c:'Vector Algebra',t:'Projections',d:'Medium',o:'Couldn\'t solve',cause:'No approach',txt:'Projection of a vector on the line through two points'},
+ {s:'Physics',c:'Units and Measurements',t:'Dimensions',d:'Easy',o:'Right but slow',cause:'Faster method saved',txt:'Dimensional formula of Planck\'s constant'},
+ {s:'Chemistry',c:'Atomic Structure',t:'Quantum numbers',d:'Medium',o:'Wrong',cause:'Calculation slip',txt:'Number of radial nodes for a 3p orbital'}];
+let ck='all',cs='';
+function mface(c,side){const f=side==='front',ph=f?c.fp:c.bp,tx=f?c.f:c.b;
+ return `<span class="face ${side}"><span class="ct"><span class="kd">${esc(c.k)}</span><span class="sd">${f?'Front':'Back'}</span></span><span class="cb">${ph?'<span class="cp">▣<span>Photo</span></span>':''}${f||c.b?`<p>${esc(tx)}</p>`:''}</span><span class="cf">${esc(c.c)}</span></span>`}
+function cRender(){
+ const q=$('#cq').value.trim().toLowerCase();
+ const m=o=>(!cs||o.s===cs)&&(!q||Object.values(o).join(' ').toLowerCase().includes(q));
+ const fl=ck==='q'?[]:FACTS.filter(m),ql=ck==='f'?[]:QS.filter(m);
+ let h='';
+ if(fl.length)h+=`<div class="gh"><span>Fact cards</span><span>${fl.length}</span></div><div class="fgrid">`+fl.map(c=>`<button class="fc" aria-label="Fact card. Tap to flip."><span class="in">${mface(c,'front')}${mface(c,'back')}</span></button>`).join('')+'</div>';
+ if(ql.length)h+=`<div class="gh"><span>Question cards</span><span>${ql.length}</span></div>`+ql.map(c=>`<div class="qc"><div class="qt">▣</div><div class="qb"><b>${esc(c.txt)}</b><span>${esc(c.c)} · ${esc(c.t)}</span><div class="tg"><i class="${c.d}">${c.d}</i><i>${esc(c.o)}</i><i>${esc(c.cause)}</i></div></div></div>`).join('');
+ $('#cres').innerHTML=h||`<div class="empty">${q?'No cards match “'+esc(q)+'”.':'No cards here yet.'}</div>`}
+$('#cseg').onclick=e=>{const b=e.target.closest('[data-k]');if(!b)return;ck=b.dataset.k;$$('#cseg button').forEach(x=>x.classList.toggle('on',x===b));cRender()};
+$('#csub').onclick=e=>{const b=e.target.closest('[data-s]');if(!b)return;cs=b.dataset.s;$$('#csub button').forEach(x=>x.classList.toggle('on',x===b));cRender()};
+$('#cq').oninput=cRender;
+$('#cres').onclick=e=>{const c=e.target.closest('.fc');if(c)c.classList.toggle('flip')};
+cRender();
+fReset();
+$('#dur').innerHTML=[30,45,60,90,120].map(m=>`<button class="chip${m===60?' sel':''}" data-m="${m}">${m} min</button>`).join('');
+$('#dur').onclick=e=>{const b=e.target.closest('[data-m]');if(!b)return;
+  $$('#dur .chip').forEach(c=>c.classList.remove('sel'));b.classList.add('sel');dur=b.dataset.m};
+$('#start').onclick=()=>alert('Session starts in landscape: '+sub+' · '+chap+' · '+dur+' min');
+$('#cancel').onclick=()=>{$$('.opt').forEach(o=>o.classList.remove('sel'));sub=chap='';step(1);go('home')};
+
+// two concentric rings: outer = Supabase, inner = Drive (null = not needed)
+function rings(o,i){
+  const c=2*Math.PI*26,d=2*Math.PI*16;
+  return `<svg class="rings" width="68" height="68" viewBox="0 0 68 68" role="img" aria-label="Supabase ${Math.round(o*100)}%, photos ${i===null?'not needed':Math.round(i*100)+'%'}">
+  <g transform="rotate(-90 34 34)" fill="none" stroke-linecap="round">
+   <circle cx="34" cy="34" r="26" stroke="#1f2f1f" stroke-width="7"/>
+   <circle cx="34" cy="34" r="26" stroke="var(--green)" stroke-width="7" stroke-dasharray="${c*o} ${c}" style="transition:stroke-dasharray .6s"/>
+   <circle cx="34" cy="34" r="16" stroke="${i===null?'#333':'#0f2a33'}" stroke-width="7" ${i===null?'stroke-dasharray="2 5"':''}/>
+   ${i===null?'':`<circle cx="34" cy="34" r="16" stroke="var(--blue)" stroke-width="7" stroke-dasharray="${d*i} ${d}" style="transition:stroke-dasharray .6s"/>`}
+  </g></svg>`}
+function item(id,title,sub,when,dat,pho,o,i,status){
+  $(id).innerHTML=rings(o,i)+`<div class="t"><b>${title}</b><span>${sub} · ${when}</span>
+  <div class="mt"><i style="background:var(--green)"></i>${dat}</div>
+  <div class="mt"><i style="background:${i===null?'#444':'var(--blue)'}"></i>${pho}</div>
+  <div class="stt${o<1?' w':''}">${status}</div></div>`}
+item('#s1','Vector Algebra','Maths','Today, 2:15–3:05 PM','7 attempts · 3 cards synced','4 of 6 photos uploaded',1,0.67,'Uploading photos');
+item('#s2','Binomial Theorem','Maths','Today, 11:30 AM–12:10 PM','5 attempts · 2 cards waiting','0 of 3 photos uploaded',0,0,'Waiting for connection');
+item('#s3','Atomic Structure','Chemistry','Today, 9:00–9:40 AM','6 attempts · 1 card synced','No photos',1,null,'Done');
+// Drive connection status (demo toggle): button appears only when not connected
+let driveOn=false;
+function drive(){
+ $('#drive').innerHTML=driveOn
+  ?`<i class="dt" style="background:var(--blue);box-shadow:0 0 8px var(--blue)"></i><div><b>Google Drive connected</b><span>rajprasad280323@gmail.com</span></div><button class="btn-s btn-g" id="dbtn">Disconnect</button>`
+  :`<i class="dt" style="background:#ffb020"></i><div><b>Google Drive not connected</b><span>3 photos are waiting to upload</span></div><button class="btn-s" id="dbtn">Connect</button>`;
+ $('#dbtn').onclick=()=>{driveOn=!driveOn;drive()}}
+drive();
+// Today's study intervals (minutes). segs = practised stretches inside each interval; el = minutes already elapsed.
+(function(){
+ const iv=[{l:'07–12',len:300,el:300,segs:[[0,140],[160,240]]},{l:'13–18',len:300,el:255,cur:1,segs:[[0,60],[75,110]]},{l:'19–23',len:240,el:0,segs:[]}];
+ const f=m=>Math.floor(m/60)+'h '+(m%60)+'m';
+ let spent=0,left=0;
+ $('#dots').innerHTML=iv.map(v=>{
+  spent+=v.segs.reduce((a,s)=>a+s[1]-s[0],0);left+=v.len-v.el;
+  const seg=v.segs.map(s=>`<b style="left:${s[0]/v.len*100}%;width:${(s[1]-s[0])/v.len*100}%"></b>`).join('');
+  const ph=v.cur?`<u style="left:${v.el/v.len*100}%"></u>`:'';
+  return `<div class="iv" style="flex:${v.len}"><div class="tk${v.cur?' cur':''}${v.el===0?' fut':''}">${seg}${ph}</div><span class="${v.cur?'on':''}">${v.l}</span></div>`}).join('');
+ $('#left').textContent=f(left)+' left';
+ $('#spent').innerHTML=`<em>${f(spent)}</em> spent`;
+ $('#dots').setAttribute('aria-label',f(left)+' of study time left today, '+f(spent)+' spent');
+})();
+</script>
+</body>
+</html>

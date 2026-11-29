@@ -2,6 +2,7 @@ import type { User } from "@supabase/supabase-js";
 import {
   database,
   type AttemptRecord,
+  type ChapterThresholdRecord,
   type LocalImageRecord,
   type SessionRecord,
 } from "./database";
@@ -176,6 +177,39 @@ function fromCloudImage(row: CloudImage): LocalImageRecord {
     attempts: 0,
     lastError: row.last_error ?? undefined,
     createdAt: row.created_at,
+  };
+}
+
+type CloudChapterThreshold = {
+  id: string;
+  user_id: string;
+  chapter_id: string;
+  threshold: number;
+  updated_at: string;
+};
+
+function toCloudChapterThreshold(
+  record: ChapterThresholdRecord,
+): CloudChapterThreshold {
+  return {
+    id: record.id,
+    user_id: record.ownerUserId,
+    chapter_id: record.chapterId,
+    threshold: record.threshold,
+    updated_at: record.updatedAt,
+  };
+}
+
+function fromCloudChapterThreshold(
+  row: CloudChapterThreshold,
+): ChapterThresholdRecord {
+  return {
+    id: row.id,
+    ownerUserId: row.user_id,
+    chapterId: row.chapter_id,
+    threshold: row.threshold,
+    updatedAt: row.updated_at,
+    syncStatus: "synced",
   };
 }
 
@@ -739,6 +773,49 @@ export async function syncAccountSessions(
   // The schedule is reconciled separately; offline failures leave its local copy intact.
   await syncStudySchedule(user.id);
   const unresolvedImageIds = await syncPendingImages(user.id);
+
+  // Chapter thresholds are independent of sessions and cards. Push local
+  // pending thresholds first, then pull the cloud version down so the
+  // home screen can compute syllabus coverage from the latest values.
+  const pendingThresholds = await database.chapterThresholds
+    .where("ownerUserId")
+    .equals(user.id)
+    .filter((row: ChapterThresholdRecord) => row.syncStatus !== "synced")
+    .toArray();
+  for (const threshold of pendingThresholds) {
+    const { error } = await client
+      .from("chapter_thresholds")
+      .upsert(
+        { ...toCloudChapterThreshold(threshold), user_id: user.id },
+        { onConflict: "id" },
+      );
+    if (error) throw new Error(`Could not sync a chapter threshold: ${error.message}`);
+    await database.chapterThresholds.update(threshold.id, {
+      syncStatus: "synced",
+    });
+  }
+  const cloudThresholds = await client
+    .from("chapter_thresholds")
+    .select("id,user_id,chapter_id,threshold,updated_at")
+    .eq("user_id", user.id);
+  if (cloudThresholds.error) {
+    throw new Error(`Could not load chapter thresholds: ${cloudThresholds.error.message}`);
+  }
+  const pulledThresholds = (cloudThresholds.data ?? []).map(fromCloudChapterThreshold);
+  if (pulledThresholds.length > 0) {
+    await database.transaction("rw", database.chapterThresholds, async () => {
+      const localRows = await database.chapterThresholds.bulkGet(
+        pulledThresholds.map((row) => row.id),
+      );
+      await database.chapterThresholds.bulkPut(
+        pulledThresholds.filter(
+          (_, index) =>
+            !localRows[index] || localRows[index].syncStatus === "synced",
+        ),
+      );
+    });
+  }
+
   await syncPendingCards(user.id, unresolvedImageIds, onFactCardProgress);
   const localRecords = await database.sessions.toArray();
   const pendingRecords = localRecords.filter(
