@@ -110,6 +110,7 @@ class PracticeDatabase extends Dexie {
   localImageBlobs!: EntityTable<{ id: string; blob: Blob }, "id">;
   weeklySchedules!: EntityTable<WeeklyStudyScheduleRecord, "id">;
   studyDaySnapshots!: EntityTable<StudyDaySnapshotRecord, "id">;
+  chapterThresholds!: EntityTable<ChapterThresholdRecord, "id">;
 
   constructor() {
     super("jee-practice");
@@ -266,7 +267,38 @@ class PracticeDatabase extends Dexie {
       weeklySchedules: "&id, ownerUserId, updatedAt, syncStatus",
       studyDaySnapshots: "&id, ownerUserId, dateKey, [ownerUserId+dateKey]",
     });
+    this.version(11).stores({
+      sessions:
+        "&id, endedAt, subject, chapter, subjectId, chapterId, ownerUserId, syncStatus, sessionKind",
+      activeSession: "&id",
+      attempts:
+        "&id, sessionId, questionId, result, cause, ownerUserId, syncStatus, updatedAt, *topicIds",
+      questions:
+        "&id, ownerUserId, syncStatus, subjectId, chapterId, updatedAt, createdFromAttemptId, *topicIds",
+      factCards:
+        "&id, ownerUserId, syncStatus, subjectId, chapterId, kind, dueAt, updatedAt, createdFromAttemptId, *topicIds",
+      questionFactLinks:
+        "&[questionId+factId], questionId, factId, ownerUserId, syncStatus, updatedAt, deletedAt",
+      factReviews:
+        "&id, ownerUserId, syncStatus, factId, reviewedAt, updatedAt",
+      localImages:
+        "&id, status, syncStatus, ownerUserId, remoteId, createdAt",
+      localImageBlobs: "&id",
+      meta: "&id",
+      weeklySchedules: "&id, ownerUserId, updatedAt, syncStatus",
+      studyDaySnapshots: "&id, ownerUserId, dateKey, [ownerUserId+dateKey]",
+      chapterThresholds: "&id, ownerUserId, chapterId, syncStatus, updatedAt",
+    });
   }
 }
+
+export type ChapterThresholdRecord = {
+  id: string;
+  ownerUserId: string;
+  chapterId: string;
+  threshold: number;
+  updatedAt: string;
+  syncStatus: "pending" | "synced";
+};
 
 export const database = new PracticeDatabase();

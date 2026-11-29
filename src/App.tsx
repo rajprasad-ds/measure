@@ -3,7 +3,9 @@ import type { User } from "@supabase/supabase-js";
 import {
   database,
   type AttemptRecord,
+  type ChapterThresholdRecord,
   type SessionRecord,
+  type StudyDaySnapshotRecord,
 } from "./database";
 import type {
   FactCard,
@@ -68,8 +70,9 @@ import CardsScreen from "./features/cards/CardsScreen";
 import MainNavigation from "./features/navigation/MainNavigation";
 import SyncScreen from "./features/sync/SyncScreen";
 import StudyIntervalPanel from "./features/study-interval/StudyIntervalPanel";
+import StatSection from "./features/home/StatSection";
 import { getActiveStudyInterval, getPracticeSessionEndAt, resolveDayIntervals } from "./features/study-interval/studyInterval";
-import { getOrCreateStudyDaySnapshot } from "./features/study-interval/studyIntervalRepository";
+import { getOrCreateStudyDaySnapshot, syncStudySchedule } from "./features/study-interval/studyIntervalRepository";
 import { getFeedbackDeadlineAt, isFeedbackExpired } from "./features/study-interval/feedbackDeadline";
 
 const DURATIONS = [30, 45, 60, 90, 120];
@@ -94,6 +97,8 @@ function App() {
     useState<InactivityWarning | null>(null);
   const [persistenceError, setPersistenceError] = useState<string | null>(null);
   const [savedSessions, setSavedSessions] = useState<SessionRecord[]>([]);
+  const [studyDaySnapshots, setStudyDaySnapshots] = useState<StudyDaySnapshotRecord[]>([]);
+  const [chapterThresholds, setChapterThresholds] = useState<Record<string, number>>({});
   const [questionCards, setQuestionCards] = useState<QuestionCard[]>([]);
   const [factCards, setFactCards] = useState<FactCard[]>([]);
   const [questionFactLinks, setQuestionFactLinks] = useState<QuestionFactLink[]>([]);
@@ -144,6 +149,42 @@ function App() {
       setDriveConnectionError(null);
     }
     previousAuthUserId.current = nextUserId;
+  }, [authUser?.id]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!authUser) {
+      setStudyDaySnapshots([]);
+      setChapterThresholds({});
+      return () => { cancelled = true; };
+    }
+
+    void (async () => {
+      try {
+        // Load the recurring schedule before creating today's immutable snapshot.
+        await syncStudySchedule(authUser.id);
+        await getOrCreateStudyDaySnapshot(authUser.id, new Date());
+        const [snapshots, thresholdRecords] = await Promise.all([
+          database.studyDaySnapshots.where("ownerUserId").equals(authUser.id).toArray(),
+          database.chapterThresholds.where("ownerUserId").equals(authUser.id).toArray(),
+        ]);
+        if (cancelled) return;
+        setStudyDaySnapshots(snapshots);
+        setChapterThresholds(Object.fromEntries(
+          thresholdRecords.map((record: ChapterThresholdRecord) => [record.chapterId, record.threshold]),
+        ));
+      } catch (error) {
+        if (!cancelled) {
+          setDatabaseError(
+            error instanceof Error
+              ? `Could not load home statistics settings: ${error.message}`
+              : "Could not load home statistics settings.",
+          );
+        }
+      }
+    })();
+
+    return () => { cancelled = true; };
   }, [authUser?.id]);
 
   async function refreshCardData(expectedVersion?: number) {
@@ -2281,68 +2322,12 @@ function App() {
     );
   }
 
-  const completedAttempts = attemptRecords.filter((attempt) => attempt.result !== "wrong_question");
-  const rightAttempts = completedAttempts.filter((attempt) => attempt.result === "right").length;
-  const wrongAttempts = completedAttempts.filter((attempt) => attempt.result === "wrong").length;
-  const stuckAttempts = completedAttempts.filter((attempt) => attempt.result === "couldnt_solve").length;
-  const totalAttempts = completedAttempts.length;
-  const accuracy = totalAttempts ? Math.round((rightAttempts / totalAttempts) * 100) : null;
-  // Provisional dashboard estimate: chapters touched by practice, not chapters mastered.
-  const totalSyllabusChapters = jeeSyllabus.subjects.reduce((sum, subject) => sum + subject.chapters.length, 0);
-  const touchedChapterIds = new Set(savedSessions
-    .filter((record) => record.sessionKind !== "question_revision" && record.chapterId)
-    .map((record) => record.chapterId));
-  const syllabusCoverageEstimate = totalSyllabusChapters
-    ? Math.round((touchedChapterIds.size / totalSyllabusChapters) * 100)
-    : 0;
-  const averageAttemptMs = totalAttempts
-    ? Math.round(completedAttempts.reduce((sum, attempt) => sum + attempt.timeMs, 0) / totalAttempts)
-    : null;
-  const yesterdayDate = new Date();
-  yesterdayDate.setDate(yesterdayDate.getDate() - 1);
-  const yesterdayAttempts = completedAttempts.filter((attempt) =>
-    new Date(attempt.createdAt).toLocaleDateString() === yesterdayDate.toLocaleDateString());
-  const yesterdayAverageMs = yesterdayAttempts.length
-    ? yesterdayAttempts.reduce((sum, attempt) => sum + attempt.timeMs, 0) / yesterdayAttempts.length
-    : null;
-  const yesterdayAccuracy = yesterdayAttempts.length
-    ? Math.round(yesterdayAttempts.filter((attempt) => attempt.result === "right").length / yesterdayAttempts.length * 100)
-    : null;
-  const averageDeltaMs = averageAttemptMs !== null && yesterdayAverageMs !== null
-    ? Math.round(averageAttemptMs - yesterdayAverageMs) : null;
-  const accuracyDelta = accuracy !== null && yesterdayAccuracy !== null
-    ? accuracy - yesterdayAccuracy : null;
-  const formatDeltaTime = (value: number) => {
-    const abs = Math.abs(value);
-    return `${value > 0 ? "+" : value < 0 ? "−" : ""}${Math.floor(abs / 60000)}:${String(Math.floor(abs / 1000) % 60).padStart(2, "0")}`;
-  };
-  const recalledFacts = factReviews.filter((review) => review.outcome === "recalled").length;
-  const forgottenFacts = factReviews.filter((review) => review.outcome === "forgot").length;
-  const practiceDayKeys = Array.from(new Set(savedSessions
-    .filter((record) => record.sessionKind !== "question_revision")
-    .map((record) => new Date(record.endedAt).toLocaleDateString("en-CA")))).sort();
-  const practiceDaySet = new Set(practiceDayKeys);
-  const dateKey = (date: Date) => date.toLocaleDateString("en-CA");
-  const todayDate = new Date();
-  const streakAnchor = practiceDaySet.has(dateKey(todayDate))
-    ? todayDate
-    : new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate() - 1);
-  let currentStreak = 0;
-  for (let offset = 0; ; offset += 1) {
-    const day = new Date(streakAnchor.getFullYear(), streakAnchor.getMonth(), streakAnchor.getDate() - offset);
-    if (!practiceDaySet.has(dateKey(day))) break;
-    currentStreak += 1;
-  }
-  let highestStreak = 0;
-  let runningStreak = 0;
-  let previousDay = "";
-  for (const key of practiceDayKeys) {
-    const day = new Date(`${key}T00:00:00`);
-    const prior = previousDay ? new Date(`${previousDay}T00:00:00`) : null;
-    runningStreak = prior && day.getTime() - prior.getTime() === 86_400_000 ? runningStreak + 1 : 1;
-    highestStreak = Math.max(highestStreak, runningStreak);
-    previousDay = key;
-  }
+  const syllabusChapters = jeeSyllabus.subjects.flatMap((subject) => subject.chapters);
+  const dayOffDates = new Set(
+    studyDaySnapshots
+      .filter((snapshot) => snapshot.schedule.off)
+      .map((snapshot) => snapshot.dateKey),
+  );
   const todayKey = new Date().toLocaleDateString();
   const todaySessions = savedSessions.filter((record) =>
     new Date(record.endedAt).toLocaleDateString() === todayKey &&
@@ -2371,50 +2356,18 @@ function App() {
           <StudyIntervalPanel userId={authUser.id} sessions={savedSessions} />
         </section>
 
-        <section className="measure-insights" aria-label="Practice overview">
-          <div className="measure-insight-pair">
-            <article className={`measure-stat measure-stat-compact ${averageDeltaMs === null || averageDeltaMs === 0 ? "is-neutral" : averageDeltaMs > 0 ? "is-negative" : "is-positive"}`}>
-              <div className="measure-stat-value"><strong>{averageAttemptMs === null ? "—" : averageAttemptMs < 60_000 ? `${(averageAttemptMs / 1000).toFixed(1)}s` : `${Math.floor(averageAttemptMs / 60_000)}m ${String(Math.floor(averageAttemptMs / 1000) % 60).padStart(2, "0")}s`}</strong><em className={`measure-delta ${averageDeltaMs === null || averageDeltaMs === 0 ? "is-neutral" : averageDeltaMs > 0 ? "is-negative" : "is-positive"}`}>{averageDeltaMs === null ? "—" : formatDeltaTime(averageDeltaMs)}</em></div>
-              <span>Average time per question</span>
-            </article>
-            <article className={`measure-stat measure-stat-compact ${accuracyDelta === null || accuracyDelta === 0 ? "is-neutral" : accuracyDelta > 0 ? "is-positive" : "is-negative"}`}>
-              <div className="measure-stat-value"><strong>{accuracy === null ? "—" : `${accuracy}%`}</strong><em className={`measure-delta ${accuracyDelta === null || accuracyDelta === 0 ? "is-neutral" : accuracyDelta > 0 ? "is-positive" : "is-negative"}`}>{accuracyDelta === null ? "—" : `${accuracyDelta > 0 ? "+" : ""}${accuracyDelta}%`}</em></div>
-              <span>Accuracy</span>
-            </article>
-          </div>
-          <div className="measure-insight-main">
-            <div className="measure-count-block">
-              <span className="measure-overline">Questions practised</span>
-              <strong>{totalAttempts.toLocaleString()}</strong>
-              <div className="measure-result-breakdown">
-                <span className="is-right">{rightAttempts} <small>Right</small></span>
-                <span className="is-wrong">{wrongAttempts} <small>Wrong</small></span>
-                <span>{stuckAttempts} <small>Couldn't solve</small></span>
-              </div>
-            </div>
-            <div className="measure-insight-divider" aria-hidden="true" />
-            <div className="measure-count-block">
-              <span className="measure-overline">Fact reviews</span>
-              <strong>{(recalledFacts + forgottenFacts).toLocaleString()}</strong>
-              <div className="measure-result-breakdown">
-                <span className="is-right">{recalledFacts} <small>Recalled</small></span>
-                <span className="is-wrong">{forgottenFacts} <small>Forgot</small></span>
-              </div>
-            </div>
-          </div>
-          <div className="measure-insight-pair measure-insight-pair-lower">
-            <article className="measure-stat measure-stat-compact is-neutral">
-              <div className="measure-stat-value"><strong>{currentStreak}</strong></div>
-              <span>Streak · days</span>
-            </article>
-            <article className="measure-stat measure-stat-compact is-neutral">
-              <div className="measure-stat-value"><strong>{syllabusCoverageEstimate}%</strong></div>
-              <span>Syllabus coverage · estimate*</span>
-            </article>
-          </div>
-          <p className="measure-insight-footnote">*Provisional: counts chapters touched by practice, not completed or mastered.</p>
-          <p className="measure-insight-footnote">Totals from your saved practice and revision records.</p>
-        </section>
+        <StatSection
+          sessions={savedSessions}
+          chapters={syllabusChapters}
+          chapterThresholds={chapterThresholds}
+          dayOffDates={dayOffDates}
+          now={Date.now()}
+          totalQuestionsPracticed={savedSessions.reduce(
+            (total, record) => total + record.rightCount + record.wrongCount + record.couldntSolveCount,
+            0,
+          )}
+          factsCount={factCards.filter((card) => !card.deletedAt).length}
+        />
 
         <section className="measure-create-card" aria-labelledby="measure-create-title">
           <div>
@@ -2517,17 +2470,51 @@ function App() {
           ) : (
             <ul>
               {todaySessions.slice(0, 4).map((record) => {
-                const questionCount = record.rightCount + record.wrongCount + record.couldntSolveCount;
+                const questionCount =
+                  record.rightCount + record.wrongCount + record.couldntSolveCount;
+                const accuracy =
+                  questionCount > 0
+                    ? Math.round((record.rightCount / questionCount) * 100)
+                    : null;
+                const averageSeconds =
+                  record.avgTimePerQuestionMs === null
+                    ? null
+                    : Math.round(record.avgTimePerQuestionMs / 1000);
+                const averageTime =
+                  averageSeconds === null
+                    ? "—"
+                    : `${Math.floor(averageSeconds / 60)}:${String(averageSeconds % 60).padStart(2, "0")}`;
+                const activeMinutes = Math.round(record.activeTimeMs / 60000);
+                const startTime = new Date(record.startedAt).toLocaleTimeString([], {
+                  hour: "numeric",
+                  minute: "2-digit",
+                });
+                const endTime = new Date(record.endedAt).toLocaleTimeString([], {
+                  hour: "numeric",
+                  minute: "2-digit",
+                });
                 return (
-                  <li key={record.id}>
-                    <div className="history-session-title">
-                      <strong>{record.chapter}</strong>
-                      <span>{record.subject} · {record.plannedDurationMinutes} min planned</span>
+                  <li className="measure-history-row" key={record.id}>
+                    <div className="measure-history-subject">
+                      <strong>{record.subject}</strong>
+                      <span className="measure-history-chapter">{record.chapter}</span>
+                      <span className="measure-history-planned">{record.plannedDurationMinutes} min planned</span>
                     </div>
-                    <div className="history-session-stats">
-                      <span>{questionCount} attempted</span>
-                      <span>{record.rightCount} right</span>
-                      <span>{formatStopwatch(record.activeTimeMs)} active</span>
+                    <div className="measure-history-usage">
+                      <span className="measure-history-used">{activeMinutes > 0 ? `${activeMinutes} min` : "under 1 min"}</span>
+                      <strong>{questionCount}</strong>
+                      <span className="measure-history-label">total attempt</span>
+                    </div>
+                    <div className="measure-history-metric">
+                      <strong>{accuracy === null ? "—" : `${accuracy}%`}</strong>
+                      <span className="measure-history-label">Accuracy</span>
+                    </div>
+                    <div className="measure-history-metric">
+                      <strong>{averageTime}</strong>
+                      <span className="measure-history-label">avg time per question</span>
+                    </div>
+                    <div className="measure-history-times">
+                      <span>{startTime} – {endTime}</span>
                     </div>
                   </li>
                 );

@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { formatStopwatch } from "./TimerDisplay";
-import { database, type SessionRecord } from "../../database";
+import { database, type SessionRecord, type ChapterThresholdRecord } from "../../database";
+
+const DEFAULT_CHAPTER_THRESHOLD = 90;
 import type { ActiveSession } from "./types";
 import { getCauseLabel, type Cause } from "../../lib/causes";
 import { SMARTER_APPROACH_THRESHOLD_MS } from "./feedbackFlow";
@@ -30,6 +32,10 @@ export default function SessionSummaryScreen({
   onNewSession,
 }: Props) {
   const [pendingImageCount, setPendingImageCount] = useState(0);
+  const [chapterThreshold, setChapterThreshold] = useState<number | null>(null);
+  const [thresholdLoading, setThresholdLoading] = useState(true);
+  const [thresholdEditing, setThresholdEditing] = useState(false);
+  const [thresholdInput, setThresholdInput] = useState("");
 
   useEffect(() => {
     database.localImages
@@ -38,6 +44,45 @@ export default function SessionSummaryScreen({
       .count()
       .then(setPendingImageCount);
   }, [syncStatus]);
+
+  useEffect(() => {
+    if (!record.chapterId || !record.ownerUserId) {
+      setThresholdLoading(false);
+      return;
+    }
+    const id = `${record.ownerUserId}:${record.chapterId}`;
+    database.chapterThresholds
+      .get(id)
+      .then((row) => {
+        setChapterThreshold(row?.threshold ?? DEFAULT_CHAPTER_THRESHOLD);
+        setThresholdInput(String(row?.threshold ?? DEFAULT_CHAPTER_THRESHOLD));
+        setThresholdLoading(false);
+      })
+      .catch(() => {
+        setChapterThreshold(DEFAULT_CHAPTER_THRESHOLD);
+        setThresholdInput(String(DEFAULT_CHAPTER_THRESHOLD));
+        setThresholdLoading(false);
+      });
+  }, [record.chapterId, record.ownerUserId]);
+
+  async function saveChapterThreshold() {
+    if (!record.chapterId || !record.ownerUserId) return;
+    const value = Number(thresholdInput);
+    if (!Number.isFinite(value) || value <= 0) return;
+    const id = `${record.ownerUserId}:${record.chapterId}`;
+    const now = new Date().toISOString();
+    const row: ChapterThresholdRecord = {
+      id,
+      ownerUserId: record.ownerUserId,
+      chapterId: record.chapterId,
+      threshold: value,
+      updatedAt: now,
+      syncStatus: "pending",
+    };
+    await database.chapterThresholds.put(row);
+    setChapterThreshold(value);
+    setThresholdEditing(false);
+  }
 
   const timedEntries = Object.entries(questionTimesMs)
     .map(([questionNumber, timeMs]) => ({
@@ -106,6 +151,57 @@ export default function SessionSummaryScreen({
           <p><span>Question cards created</span><strong>{cardsCreatedCount}</strong></p>
           <p><span>Fact cards linked / created</span><strong>{linkedFactIds.size}</strong></p>
         </div>
+        {!thresholdLoading && record.chapterId && record.ownerUserId && (
+          <div className="summary-threshold">
+            <label>
+              {thresholdEditing ? (
+                <>
+                  <input
+                    type="number"
+                    min="1"
+                    value={thresholdInput}
+                    onChange={(e) => setThresholdInput(e.target.value)}
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    className="account-secondary-button"
+                    onClick={saveChapterThreshold}
+                    disabled={!Number.isFinite(Number(thresholdInput)) || Number(thresholdInput) <= 0}
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    className="account-secondary-button"
+                    onClick={() => {
+                      setThresholdInput(String(chapterThreshold));
+                      setThresholdEditing(false);
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span>Coverage threshold for “{record.chapter}”</span>
+                  <strong>{chapterThreshold ?? DEFAULT_CHAPTER_THRESHOLD}</strong>
+                  <button
+                    type="button"
+                    className="account-secondary-button"
+                    onClick={() => setThresholdEditing(true)}
+                  >
+                    Change
+                  </button>
+                  <p className="threshold-hint">
+                    A chapter counts as covered after {chapterThreshold ?? DEFAULT_CHAPTER_THRESHOLD}
+                    right or wrong answers across all your sessions. “Couldn’t solve” doesn’t count.
+                  </p>
+                </>
+              )}
+            </label>
+          </div>
+        )}
         <p className="storage-note">
           {record.ownerUserId
             ? syncStatus === "synced"

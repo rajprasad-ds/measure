@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import type { SessionRecord } from "../../database";
 import {
@@ -58,6 +58,11 @@ function toClock(value: number): string {
   return `${String(Math.floor(safe / 60)).padStart(2, "0")}:${String(safe % 60).padStart(2, "0")}`;
 }
 
+function toTimelineClock(value: number): string {
+  const safe = Math.max(0, Math.min(1439, Math.round(value)));
+  return `${String(Math.floor(safe / 60)).padStart(2, "0")}:${String(safe % 60).padStart(2, "0")}`;
+}
+
 function durationLabel(value: number): string {
   const safe = Math.max(0, Math.round(value));
   const hours = Math.floor(safe / 60);
@@ -114,12 +119,22 @@ export default function StudyIntervalPanel({ userId, sessions }: Props) {
   const [copyDays, setCopyDays] = useState<Weekday[]>([]);
   const [dragStart, setDragStart] = useState<number | null>(null);
   const [dragEnd, setDragEnd] = useState<number | null>(null);
+  const [timelineGuide, setTimelineGuide] = useState<{ minute: number; percent: number } | null>(null);
+  const [timePicker, setTimePicker] = useState<{ intervalId: string; key: "start" | "end"; hour: number; minute: number } | null>(null);
+  const hourWheelRef = useRef<HTMLDivElement>(null);
+  const minuteWheelRef = useRef<HTMLDivElement>(null);
   const [snapshot, setSnapshot] = useState<Awaited<ReturnType<typeof getOrCreateStudyDaySnapshot>>>(null);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (!timePicker) return;
+    hourWheelRef.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.scrollIntoView({ block: "center" });
+    minuteWheelRef.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.scrollIntoView({ block: "center" });
+  }, [timePicker?.intervalId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -266,6 +281,28 @@ export default function StudyIntervalPanel({ userId, sessions }: Props) {
     );
   }
 
+  function updateTimelineGuide(event: ReactPointerEvent<HTMLDivElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const rawPercent = rect.width > 0 ? ((event.clientX - rect.left) / rect.width) * 100 : 0;
+    const preciseMinute = Math.max(0, Math.min(1439, Math.round((event.clientX - rect.left) / rect.width * 1440)));
+    setTimelineGuide({
+      minute: preciseMinute,
+      percent: Math.max(2, Math.min(98, rawPercent)),
+    });
+  }
+
+  function openTimePicker(intervalId: string, key: "start" | "end", value: string) {
+    const [hour, minute] = value.split(":").map(Number);
+    setTimePicker({ intervalId, key, hour, minute });
+    setSelectedIntervalId(intervalId);
+  }
+
+  function commitTimePicker() {
+    if (!timePicker) return;
+    updateInterval(timePicker.intervalId, timePicker.key, toClock(timePicker.hour * 60 + timePicker.minute));
+    setTimePicker(null);
+  }
+
   function finishDrag() {
     if (dragStart === null || dragEnd === null) {
       setDragStart(null);
@@ -400,23 +437,37 @@ export default function StudyIntervalPanel({ userId, sessions }: Props) {
 
         {!selected.off && (
           <>
-            <div
+            <div className="study-editor-timeline-wrap">
+              {timelineGuide && (
+                <span
+                  className="study-editor-time-guide"
+                  style={{ left: `${timelineGuide.percent}%` }}
+                  aria-hidden="true"
+                >
+                  <span>{toTimelineClock(timelineGuide.minute)}</span>
+                </span>
+              )}
+              <div
               className="study-editor-timeline"
               role="group"
               aria-label="24-hour schedule. Drag across the timeline to add an interval."
+              onPointerEnter={updateTimelineGuide}
+              onPointerMove={(event) => {
+                updateTimelineGuide(event);
+                if (dragStart !== null) setDragEnd(timelineMinute(event));
+              }}
+              onPointerLeave={() => { if (dragStart === null) setTimelineGuide(null); }}
               onPointerDown={(event) => {
                 if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
                 event.currentTarget.setPointerCapture(event.pointerId);
+                updateTimelineGuide(event);
                 const point = timelineMinute(event);
                 setDragStart(point);
                 setDragEnd(point);
                 setError(null);
               }}
-              onPointerMove={(event) => {
-                if (dragStart !== null) setDragEnd(timelineMinute(event));
-              }}
               onPointerUp={finishDrag}
-              onPointerCancel={() => { setDragStart(null); setDragEnd(null); }}
+              onPointerCancel={() => { setDragStart(null); setDragEnd(null); setTimelineGuide(null); }}
             >
               {selected.intervals.map((interval) => (
                 <button
@@ -439,6 +490,7 @@ export default function StudyIntervalPanel({ userId, sessions }: Props) {
                   style={{ left: `${dragLow / 14.4}%`, width: `${(dragHigh - dragLow) / 14.4}%` }}
                 />
               )}
+              </div>
             </div>
             <div className="study-editor-ticks">
               <span>00</span><span>06</span><span>12</span><span>18</span><span>24</span>
@@ -459,27 +511,19 @@ export default function StudyIntervalPanel({ userId, sessions }: Props) {
                     key={interval.id}
                     data-interval-row={interval.id}
                   >
-                    <label className="study-time-input">
-                      <span className="sr-only">Start time</span>
-                      <input
-                        type="time"
-                        step={300}
-                        value={interval.start}
-                        onFocus={() => setSelectedIntervalId(interval.id)}
-                        onChange={(event) => updateInterval(interval.id, "start", event.target.value)}
-                      />
-                    </label>
-                    <span className="study-time-arrow">→</span>
-                    <label className="study-time-input">
-                      <span className="sr-only">End time</span>
-                      <input
-                        type="time"
-                        step={300}
-                        value={interval.end}
-                        onFocus={() => setSelectedIntervalId(interval.id)}
-                        onChange={(event) => updateInterval(interval.id, "end", event.target.value)}
-                      />
-                    </label>
+                    <div className="study-time-field">
+                      <span>Start</span>
+                      <button type="button" onClick={() => openTimePicker(interval.id, "start", interval.start)} aria-label={`Set start time, currently ${interval.start}`}>
+                        {interval.start}
+                      </button>
+                    </div>
+                    <span className="study-time-arrow" aria-hidden="true">→</span>
+                    <div className="study-time-field">
+                      <span>End</span>
+                      <button type="button" onClick={() => openTimePicker(interval.id, "end", interval.end)} aria-label={`Set end time, currently ${interval.end}`}>
+                        {interval.end}
+                      </button>
+                    </div>
                     <span className="study-interval-duration">{durationLabel(duration)}</span>
                     <button
                       type="button"
@@ -501,6 +545,48 @@ export default function StudyIntervalPanel({ userId, sessions }: Props) {
                 );
               })}
             </div>
+
+            {timePicker && (
+              <div className="study-time-picker-overlay" onMouseDown={(event) => {
+                if (event.target === event.currentTarget) setTimePicker(null);
+              }}>
+                <section className="study-time-picker" role="dialog" aria-modal="true" aria-labelledby="study-time-picker-title">
+                  <div className="study-time-picker-heading">
+                    <div>
+                      <h2 id="study-time-picker-title">Set {timePicker.key} time</h2>
+                      <p>Choose an hour and a 5-minute increment</p>
+                    </div>
+                    <strong>{toClock(timePicker.hour * 60 + timePicker.minute)}</strong>
+                  </div>
+                  <div className="study-time-picker-wheels">
+                    <div className="study-time-wheel" role="group" aria-label="Hour">
+                      <span>HOUR</span>
+                      <div ref={hourWheelRef}>
+                        {Array.from({ length: 24 }, (_, hour) => (
+                          <button key={hour} type="button" className={timePicker.hour === hour ? "is-selected" : ""} aria-pressed={timePicker.hour === hour} onClick={() => setTimePicker((current) => current ? { ...current, hour } : current)}>
+                            {String(hour).padStart(2, "0")}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="study-time-wheel" role="group" aria-label="Minute">
+                      <span>MINUTE</span>
+                      <div ref={minuteWheelRef}>
+                        {Array.from({ length: 12 }, (_, index) => index * 5).map((minute) => (
+                          <button key={minute} type="button" className={timePicker.minute === minute ? "is-selected" : ""} aria-pressed={timePicker.minute === minute} onClick={() => setTimePicker((current) => current ? { ...current, minute } : current)}>
+                            {String(minute).padStart(2, "0")}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="study-time-picker-actions">
+                    <button type="button" className="is-cancel" onClick={() => setTimePicker(null)}>Cancel</button>
+                    <button type="button" className="is-confirm" onClick={commitTimePicker}>Set time</button>
+                  </div>
+                </section>
+              </div>
+            )}
 
             <div className="study-schedule-actions">
               <button
