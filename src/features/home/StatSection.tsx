@@ -121,7 +121,7 @@ export default function StatSection({
     const idle = isRingIdle(target, dayOff);
     const arc = Math.min(1, progress);
 
-    const trackFill = idle ? "#2c2c2e" : `${color}22`;
+    const trackFill = idle ? "#2c2c2e" : color;
     const letterFill = idle ? "#9a9aa0" : "#111";
     const trackOpacity = idle ? "1" : ".22";
 
