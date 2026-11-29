@@ -18,6 +18,18 @@ export const measureMotion = {
   },
 } as const;
 
+export const tabScreenVariants = {
+  initial: { opacity: 0 },
+  animate: {
+    opacity: 1,
+    transition: { duration: measureMotion.duration.standard },
+  },
+  exit: {
+    opacity: 0,
+    transition: { duration: measureMotion.duration.fast },
+  },
+};
+
 export const screenVariants = {
   initial: { opacity: 0, y: 8 },
   animate: {
