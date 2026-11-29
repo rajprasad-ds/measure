@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
+import { tabScreenVariants } from "./motion";
 
 type Props = {
   screenKey: string;
@@ -16,9 +17,10 @@ export default function TabScreenTransition({ screenKey, children }: Props) {
       <motion.div
         key={screenKey}
         className="measure-tab-transition"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1, transition: { duration: 0.2 } }}
-        exit={{ opacity: 0, transition: { duration: 0.12 } }}
+        variants={tabScreenVariants}
+        initial="initial"
+        animate="animate"
+        exit="exit"
       >
         {children}
       </motion.div>
