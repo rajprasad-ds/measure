@@ -163,6 +163,8 @@ describe("getSubjectTargets", () => {
 
   it("requires at least one question when the previous working day had zero", () => {
     const result = getSubjectTargets([
+      session({ endedAt: onLocalDay(-2), timedQuestionCount: 5 }),
+      session({ endedAt: onLocalDay(-1), timedQuestionCount: 0 }),
       session({ endedAt: onLocalDay(0), timedQuestionCount: 0 }),
     ], now, subjectMap);
     expect(result.find((item) => item.subjectId === "maths")?.met).toBe(false);
