@@ -197,7 +197,7 @@ export default function StatSection({
             type="button"
             className={`measure-chip ${nil || lowData ? "measure-chip-muted" : ""}`}
           >
-            <b>{nil ? "–" : Math.round(accuracy.value)}%</b>
+            <b>{nil ? "–" : Math.round(accuracy.value!)}%</b>
             <span>Accuracy</span>
           </button>
           <button
