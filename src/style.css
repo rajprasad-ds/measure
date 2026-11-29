@@ -1408,14 +1408,16 @@ h1 {
 }
 
 .bottom-navigation {
-  position: sticky;
-  bottom: 0;
+  position: fixed;
+  right: 0;
+  bottom: 1rem;
+  left: 0;
   z-index: 20;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 0.35rem;
-  width: min(100%, 38rem);
-  margin: 1.25rem auto 0;
+  width: min(calc(100% - 2rem), 38rem);
+  margin: 0 auto;
   padding: 0.55rem;
   border: 1px solid #dfe3da;
   border-radius: 1rem;
@@ -2065,11 +2067,12 @@ h1 {
 
   .bottom-navigation {
     position: fixed;
-    right: 0.65rem;
     bottom: max(0.5rem, env(safe-area-inset-bottom));
-    left: 0.65rem;
-    width: auto;
+    left: 50%;
+    right: auto;
+    width: min(calc(100% - 1.3rem), 38rem);
     margin: 0;
+    transform: translateX(-50%);
   }
 
   .recovery-actions {
@@ -3353,4 +3356,196 @@ h1 {
   .measure-history-chapter { font-size: 12px; }
   .measure-history-usage strong,
   .measure-history-metric strong { font-size: 22px; }
+}
+
+
+/* Study schedule — native-feeling frosted glass bottom sheet */
+.study-schedule-backdrop {
+  position: fixed;
+  z-index: 1190;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-top: max(10px, env(safe-area-inset-top));
+  background: rgb(0 0 0 / 48%);
+  -webkit-backdrop-filter: blur(13px);
+  backdrop-filter: blur(13px);
+  animation: study-backdrop-in 220ms ease-out both;
+}
+.study-schedule-screen {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 520px);
+  height: min(92dvh, 900px);
+  max-height: calc(100dvh - max(10px, env(safe-area-inset-top)));
+  margin: 0 auto;
+  padding: 8px 18px max(16px, env(safe-area-inset-bottom));
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-bottom: 0;
+  border-radius: 30px 30px 0 0;
+  background:
+    radial-gradient(ellipse at 12% 0%, rgb(163 255 60 / 9%), transparent 38%),
+    linear-gradient(155deg, rgb(49 51 54 / 91%), rgb(22 23 26 / 94%) 48%, rgb(18 19 22 / 96%));
+  color: #fff;
+  box-shadow: 0 -18px 70px rgb(0 0 0 / 34%), inset 0 1px 0 rgb(255 255 255 / 12%);
+  -webkit-backdrop-filter: blur(34px) saturate(155%);
+  backdrop-filter: blur(34px) saturate(155%);
+  color-scheme: dark;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  animation: study-sheet-rise 340ms cubic-bezier(.2,.8,.2,1) both;
+}
+.study-schedule-grabber {
+  display: flex;
+  flex: 0 0 20px;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 2px;
+}
+.study-schedule-grabber span {
+  width: 36px;
+  height: 4px;
+  border-radius: 99px;
+  background: rgb(255 255 255 / 35%);
+}
+.study-schedule-topbar {
+  flex: 0 0 auto;
+  min-height: 46px;
+  margin: 0 0 5px;
+  border-bottom: 1px solid rgb(255 255 255 / 8%);
+}
+.study-schedule-topbar button {
+  min-height: 42px;
+  padding: 5px 4px;
+  color: #b8ff75;
+  font-size: 14px;
+}
+.study-schedule-topbar button.is-done {
+  padding-inline: 15px;
+  border-radius: 999px;
+  background: #a3ff3c;
+  color: #151711;
+}
+.study-schedule-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 13px 1px 28px;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 22%) transparent;
+}
+.study-schedule-scroll::-webkit-scrollbar { width: 4px; }
+.study-schedule-scroll::-webkit-scrollbar-thumb {
+  border-radius: 99px;
+  background: rgb(255 255 255 / 20%);
+}
+.study-schedule-screen h1 { font-size: 29px; }
+.study-schedule-intro { margin-bottom: 22px; font-size: 13px; }
+.study-weekday { flex-basis: 40px; width: 40px; height: 40px; }
+.study-day-off-row,
+.study-interval-edit-list,
+.study-schedule-actions,
+.study-grace-setting {
+  border-color: rgb(255 255 255 / 9%);
+  background: rgb(255 255 255 / 5%);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+.study-interval-edit-item { background: transparent; border-color: rgb(255 255 255 / 8%); }
+.study-interval-edit-item.is-selected { background: rgb(255 255 255 / 7%); }
+.study-time-field>button {
+  border-color: rgb(255 255 255 / 12%);
+  background: rgb(255 255 255 / 8%);
+}
+.study-time-picker-overlay,
+.study-copy-overlay {
+  position: absolute;
+  z-index: 40;
+  inset: 0;
+  padding: 16px;
+}
+.study-time-picker-overlay { display: flex; align-items: center; justify-content: center; }
+.study-copy-overlay { display: flex; align-items: flex-end; justify-content: center; }
+.study-time-picker,
+.study-copy-sheet {
+  border-color: rgb(255 255 255 / 15%);
+  background: rgb(31 32 36 / 94%);
+  -webkit-backdrop-filter: blur(28px) saturate(145%);
+  backdrop-filter: blur(28px) saturate(145%);
+}
+@keyframes study-sheet-rise {
+  from { opacity: .72; transform: translate3d(0, 28px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes study-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (min-width: 700px) {
+  .study-schedule-backdrop { align-items: center; padding: 24px; }
+  .study-schedule-screen {
+    height: min(88dvh, 820px);
+    max-height: calc(100dvh - 48px);
+    border: 1px solid rgb(255 255 255 / 14%);
+    border-radius: 30px;
+  }
+}
+@media (max-width: 360px) {
+  .study-schedule-screen { padding-right: 12px; padding-left: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .study-schedule-backdrop,
+  .study-schedule-screen { animation: none; }
+}
+
+
+/* Study schedule refinement: return to Measure's original solid surfaces. */
+.study-schedule-backdrop {
+  background: rgb(0 0 0 / 48%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.study-schedule-screen {
+  border: 0;
+  border-bottom: 0;
+  background: #141414;
+  box-shadow: 0 -18px 70px rgb(0 0 0 / 34%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.study-day-off-row,
+.study-interval-edit-list,
+.study-schedule-actions,
+.study-grace-setting {
+  border-color: #262626;
+  background: #101012;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.study-interval-edit-item { background: #101012; border-color: #262626; }
+.study-interval-edit-item.is-selected { background: #19191c; }
+.study-time-field>button {
+  border-color: #303035;
+  background: #222226;
+}
+.study-time-picker-overlay,
+.study-copy-overlay {
+  background: rgb(0 0 0 / 72%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.study-time-picker,
+.study-copy-sheet {
+  border-color: #38383d;
+  background: #1b1b1f;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
