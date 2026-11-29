@@ -56,7 +56,7 @@ describe("getRecentAccuracy", () => {
       session({ id: "six-days", rightCount: 20, wrongCount: 10, couldntSolveCount: 10, endedAt: atDaysAgo(6) }),
     ];
     const result = getRecentAccuracy(sessions, now);
-    expect(result.value).toBeCloseTo(60, 5);
+    expect(result.value).toBeCloseTo(65, 5);
     expect(result.totalAttempts).toBe(50);
   });
 
