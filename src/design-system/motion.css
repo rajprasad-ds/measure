@@ -27,3 +27,6 @@
 .study-schedule-screen { animation: measure-screen-enter 260ms var(--measure-ease) both; }
 .study-copy-overlay { animation: measure-screen-enter 180ms ease both; }
 .study-copy-sheet { animation: measure-sheet-enter 300ms var(--measure-ease) both; }
+
+/* Tab transition wrapper: no transform, so viewport-fixed navigation stays anchored. */
+.measure-tab-transition { width: 100%; min-height: 100dvh; }
