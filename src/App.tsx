@@ -74,6 +74,7 @@ import StatSection from "./features/home/StatSection";
 import { getActiveStudyInterval, getPracticeSessionEndAt, resolveDayIntervals } from "./features/study-interval/studyInterval";
 import { getOrCreateStudyDaySnapshot, syncStudySchedule } from "./features/study-interval/studyIntervalRepository";
 import { getFeedbackDeadlineAt, isFeedbackExpired } from "./features/study-interval/feedbackDeadline";
+import TabScreenTransition from "./design-system/TabScreenTransition";
 
 const DURATIONS = [30, 45, 60, 90, 120];
 const ACTIVE_SESSION_SAVE_DEBOUNCE_MS = 300;
@@ -2110,6 +2111,7 @@ function App() {
 
   if (!session && activeTab === "sync") {
     return (
+      <TabScreenTransition screenKey={activeTab}>
       <SyncScreen
         email={authUser?.email}
         configured={supabaseConfigured}
@@ -2140,11 +2142,13 @@ function App() {
         onConnectDrive={() => void connectGoogleDrive()}
         onSignIn={() => void signInWithGoogle()}
       />
+      </TabScreenTransition>
     );
   }
 
   if (!session && activeTab === "cards") {
     return (
+      <TabScreenTransition screenKey={activeTab}>
       <CardsScreen
         questions={questionCards}
         facts={factCards}
@@ -2212,11 +2216,13 @@ function App() {
         activeTab="cards"
         onNavigate={navigate}
       />
+      </TabScreenTransition>
     );
   }
 
   if (!session && activeTab === "history") {
     return (
+      <TabScreenTransition screenKey={activeTab}>
       <main className="cards-shell">
         <header className="cards-header">
           <div>
@@ -2251,6 +2257,7 @@ function App() {
         </section>
         <MainNavigation activeTab={activeTab} onNavigate={navigate} />
       </main>
+      </TabScreenTransition>
     );
   }
 
@@ -2335,6 +2342,7 @@ function App() {
   );
 
   return (
+      <TabScreenTransition screenKey={activeTab}>
     <main className="setup-shell measure-home measure-screen-enter">
       <section className="setup-card measure-home-card" aria-labelledby="app-title">
         <section className="measure-utility-bar" aria-label="Account, backup and today's study schedule">
@@ -2517,6 +2525,7 @@ function App() {
                       <span>{startTime} – {endTime}</span>
                     </div>
                   </li>
+      </TabScreenTransition>
                 );
               })}
             </ul>
