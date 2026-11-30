@@ -3549,3 +3549,54 @@ h1 {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+
+
+/* Pending feedback uses the same restrained card and spacing language as Home. */
+.pending-feedback-list {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1.5rem;
+}
+.pending-feedback-card {
+  border: 1px solid var(--border-subtle, rgba(80, 100, 85, 0.18));
+  border-radius: 1.25rem;
+  padding: 1.15rem;
+  background: var(--surface-raised, #fff);
+}
+.pending-feedback-card-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.pending-feedback-card h2 {
+  margin: 0.3rem 0 0;
+}
+.pending-feedback-card p {
+  margin: 0.8rem 0 0.45rem;
+}
+.pending-feedback-duration {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary, #66736a);
+}
+.pending-feedback-progress {
+  height: 0.38rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-muted, #edf1ed);
+}
+.pending-feedback-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent, #43835c);
+  transition: width 180ms ease;
+}
+.pending-feedback-card .form-button-row {
+  margin-top: 1rem;
+}
+@media (max-width: 560px) {
+  .pending-feedback-card { padding: 1rem; }
+  .pending-feedback-card .form-button-row { flex-wrap: wrap; }
+}
