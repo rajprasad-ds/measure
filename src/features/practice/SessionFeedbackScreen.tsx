@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import SearchSelect from "../../SearchSelect";
 import { getChapter } from "../../syllabus";
 import {
@@ -94,6 +94,7 @@ type Props = {
   onSave: () => void;
   onPause: () => void;
   onCursorChange: (index: number) => void;
+  onFormDraftChange: (draft: Record<string, string[]>) => void;
 };
 
 const emptyFeedback = {
@@ -189,9 +190,37 @@ export default function SessionFeedbackScreen({
   onSave,
   onPause,
   onCursorChange,
+  onFormDraftChange,
 }: Props) {
+  const feedbackRootRef = useRef<HTMLElement | null>(null);
   const [currentIndex, setCurrentIndex] = useState(session.feedbackCursor ?? 0);
   useEffect(() => { onCursorChange(currentIndex); }, [currentIndex]);
+  useEffect(() => {
+    const form = feedbackRootRef.current?.querySelector("form");
+    if (!form || !session.feedbackFormDraft) return;
+    Array.from(form.elements).forEach((element) => {
+      if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement)) return;
+      const values = session.feedbackFormDraft?.[element.name];
+      if (!element.name || !values) return;
+      if (element instanceof HTMLInputElement && (element.type === "checkbox" || element.type === "radio")) {
+        element.checked = values.includes(element.value);
+      } else {
+        element.value = values[0] ?? "";
+      }
+    });
+  }, [currentIndex, session.feedbackFormDraft]);
+  function captureFormDraft(event: React.FormEvent<HTMLElement>) {
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    const form = target.closest("form");
+    if (!(form instanceof HTMLFormElement)) return;
+    const draft: Record<string, string[]> = {};
+    new FormData(form).forEach((value, name) => {
+      if (typeof value !== "string") return;
+      (draft[name] ??= []).push(value);
+    });
+    onFormDraftChange(draft);
+  }
   const [showFactForm, setShowFactForm] = useState(false);
   const [solutionImageCount, setSolutionImageCount] = useState(1);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -310,6 +339,7 @@ export default function SessionFeedbackScreen({
     : undefined;
 
   function moveToStep(next: FeedbackStep) {
+    onFormDraftChange({});
     if (!questionNumber) return;
     setSlideDirection("forward");
     setFlowSteps((current) => {
