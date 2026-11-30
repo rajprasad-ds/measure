@@ -208,7 +208,7 @@ export default function SessionFeedbackScreen({
         element.value = values[0] ?? "";
       }
     });
-  }, [currentIndex, session.feedbackFormDraft]);
+  }, [currentIndex]);
   function captureFormDraft(event: React.FormEvent<HTMLElement>) {
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
