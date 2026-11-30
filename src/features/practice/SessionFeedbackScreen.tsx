@@ -1241,6 +1241,7 @@ export default function SessionFeedbackScreen({
                 onClick={() => {
                   setActionError(null);
                   setShowFactForm(false);
+                  onFormDraftChange({});
                   setCurrentIndex((index) => Math.max(0, index - 1));
                 }}
               >
@@ -1254,6 +1255,7 @@ export default function SessionFeedbackScreen({
                   onClick={() => {
                     setActionError(null);
                     setShowFactForm(false);
+                    onFormDraftChange({});
                     setCurrentIndex((index) => Math.min(questionNumbers.length - 1, index + 1));
                   }}
                 >
