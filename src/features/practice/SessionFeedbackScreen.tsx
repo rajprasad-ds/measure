@@ -92,6 +92,7 @@ type Props = {
   onUseFactCard: (questionNumber: number, card: FactCard) => Promise<void>;
   onUnlinkFactCard: (questionNumber: number, factId: string) => Promise<void>;
   onSave: () => void;
+  onPause: () => void;
 };
 
 const emptyFeedback = {
@@ -185,6 +186,7 @@ export default function SessionFeedbackScreen({
   onUseFactCard,
   onUnlinkFactCard,
   onSave,
+  onPause,
 }: Props) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [showFactForm, setShowFactForm] = useState(false);
@@ -1198,6 +1200,7 @@ export default function SessionFeedbackScreen({
 
             {feedbackDeadlineAt !== undefined && <p className="study-interval-help" role="note">Submit this feedback by {new Date(feedbackDeadlineAt).toLocaleString()}. Unsubmitted feedback is discarded after the deadline; independently saved fact cards are kept.</p>}
             <footer className="feedback-footer feedback-sequential-footer">
+              <button className="account-secondary-button" type="button" onClick={onPause} disabled={isSaving}>Save for later &amp; close</button>
               <button
                 className="account-secondary-button"
                 type="button"
