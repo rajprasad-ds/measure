@@ -15,18 +15,18 @@ export default function PendingFeedbackScreen({ items, onBack, onResume, onDisca
   );
 
   return (
-    <main className="setup-shell measure-screen-enter">
-      <section className="setup-card measure-home-card" aria-labelledby="pending-feedback-title">
-        <div className="screen-heading-row">
+    <main className="pending-feedback-screen measure-screen-enter">
+      <section className="pending-feedback-page" aria-labelledby="pending-feedback-title">
+        <div className="pending-feedback-header">
           <div>
-            <p className="eyebrow">YOUR PRACTICE</p>
+            <p className="eyebrow">SESSION QUEUE</p>
             <h1 id="pending-feedback-title">Pending feedback</h1>
-            <p className="intro">Continue reviewing sessions when it suits you. Practice time stays available for practice.</p>
+            <p className="pending-feedback-intro">Your practice sessions are saved here. Finish the review whenever you have time.</p>
           </div>
-          <button type="button" className="account-secondary-button" onClick={onBack}>Back home</button>
+          <button type="button" className="pending-feedback-back" onClick={onBack}>← Home</button>
         </div>
         {ordered.length === 0 ? (
-          <div className="empty-state"><h2>All caught up</h2><p>You have no pending feedback.</p></div>
+          <div className="pending-feedback-empty"><h2>All caught up</h2><p>You have no pending feedback.</p></div>
         ) : (
           <div className="pending-feedback-list">
             {ordered.map((item) => {
@@ -49,10 +49,10 @@ export default function PendingFeedbackScreen({ items, onBack, onResume, onDisca
                   <div className="pending-feedback-progress" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={completed}>
                     <span style={{ width: `${total ? (completed / total) * 100 : 0}%` }} />
                   </div>
-                  <p className="study-interval-help">{remaining}</p>
-                  <div className="form-button-row">
-                    <button type="button" className="start-button" onClick={() => onResume(item)}>Continue feedback</button>
-                    <button type="button" className="account-secondary-button" onClick={() => onDiscard(item)}>Discard</button>
+                  <p className="pending-feedback-deadline">{remaining}</p>
+                  <div className="pending-feedback-actions">
+                    <button type="button" className="pending-feedback-continue" onClick={() => onResume(item)}>Continue review</button>
+                    <button type="button" className="pending-feedback-discard" onClick={() => onDiscard(item)}>Discard</button>
                   </div>
                 </article>
               );
