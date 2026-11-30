@@ -593,7 +593,7 @@ export default function SessionFeedbackScreen({
     hasQuestionCapture;
 
   return (
-    <main className="feedback-shell">
+    <main className="feedback-shell measure-v4-feedback">
       <section className="feedback-page" aria-labelledby="feedback-title">
         {persistenceError && <p className="database-error" role="alert">{persistenceError}</p>}
         <header className="feedback-header">
