@@ -3940,3 +3940,85 @@ h1 {
 @media (prefers-reduced-motion: reduce) {
   .pending-feedback-progress span { transition: none; }
 }
+
+
+/* Remove remaining legacy light surfaces inside the redesigned feedback flow. */
+.measure-v4-feedback .feedback-mini-preview,
+.measure-v4-feedback .fact-existing-choice,
+.measure-v4-feedback .linked-fact-item,
+.measure-v4-feedback .feedback-step .prev,
+.measure-v4-feedback .feedback-step .attempt-card-status {
+  border-color: #303035;
+  background: #101012;
+  color: #ddd;
+}
+.measure-v4-feedback .mini-preview-tag,
+.measure-v4-feedback .mini-preview-text,
+.measure-v4-feedback .complete-preview-item .preview-label,
+.measure-v4-feedback .cause-field-label,
+.measure-v4-feedback .topic-entry > label {
+  color: #aaa;
+}
+.measure-v4-feedback .mini-preview-thumb,
+.measure-v4-feedback .complete-preview-item img {
+  border-color: #38383d;
+}
+.measure-v4-feedback .summary-result-badge.result-right {
+  border: 1px solid #315b25;
+  background: #172315;
+  color: #baff83;
+}
+.measure-v4-feedback .summary-result-badge.result-wrong {
+  border: 1px solid #633333;
+  background: #241010;
+  color: #ffaaaa;
+}
+.measure-v4-feedback .summary-result-badge.result-couldnt_solve {
+  border: 1px solid #665126;
+  background: #211b0e;
+  color: #ffd27a;
+}
+.measure-v4-feedback .summary-cause-badge,
+.measure-v4-feedback .summary-slip-badge,
+.measure-v4-feedback .summary-approach-badge {
+  border: 1px solid #343438;
+  background: #111113;
+  color: #ccc;
+}
+.measure-v4-feedback .cause-field-label,
+.measure-v4-feedback .topic-entry > label { color: #bbb; }
+.measure-v4-feedback .cause-option {
+  border-color: #343438;
+  border-radius: 999px;
+  background: #101012;
+  color: #ddd;
+}
+.measure-v4-feedback .cause-option.selected {
+  border-color: #a3ff3c;
+  background: #171b12;
+  color: #c2ff83;
+}
+.measure-v4-feedback .topic-chips li {
+  border: 1px solid #343438;
+  background: #111113;
+  color: #ddd;
+}
+.measure-v4-feedback .topic-chips button { color: #a3ff3c; }
+.measure-v4-feedback .feedback-back-button {
+  border-color: #343438;
+  background: #101012;
+  color: #a3ff3c;
+}
+.measure-v4-feedback .feedback-mini-preview .mini-preview-info,
+.measure-v4-feedback .linked-fact-item,
+.measure-v4-feedback .fact-existing-choice { color: #ddd; }
+.measure-v4-feedback .feedback-step .form-button-row button {
+  min-height: 44px;
+}
+.measure-v4-feedback .feedback-step button:not(.feedback-back-button):focus-visible,
+.measure-v4-feedback input:focus-visible,
+.measure-v4-feedback textarea:focus-visible,
+.measure-v4-feedback select:focus-visible {
+  outline: 2px solid #a3ff3c;
+  outline-offset: 2px;
+}
