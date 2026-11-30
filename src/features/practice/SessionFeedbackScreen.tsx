@@ -93,6 +93,7 @@ type Props = {
   onUnlinkFactCard: (questionNumber: number, factId: string) => Promise<void>;
   onSave: () => void;
   onPause: () => void;
+  onCursorChange: (index: number) => void;
 };
 
 const emptyFeedback = {
@@ -187,8 +188,10 @@ export default function SessionFeedbackScreen({
   onUnlinkFactCard,
   onSave,
   onPause,
+  onCursorChange,
 }: Props) {
-  const [currentIndex, setCurrentIndex] = useState(0);
+  const [currentIndex, setCurrentIndex] = useState(session.feedbackCursor ?? 0);
+  useEffect(() => { onCursorChange(currentIndex); }, [currentIndex, onCursorChange]);
   const [showFactForm, setShowFactForm] = useState(false);
   const [solutionImageCount, setSolutionImageCount] = useState(1);
   const [actionError, setActionError] = useState<string | null>(null);
