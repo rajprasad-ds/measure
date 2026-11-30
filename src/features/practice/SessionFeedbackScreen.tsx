@@ -209,7 +209,7 @@ export default function SessionFeedbackScreen({
       }
     });
   }, [currentIndex]);
-  function captureFormDraft(event: React.FormEvent<HTMLElement>) {
+  function captureFormDraft(event: React.SyntheticEvent<HTMLElement>) {
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
     const form = target.closest("form");
@@ -593,7 +593,7 @@ export default function SessionFeedbackScreen({
     hasQuestionCapture;
 
   return (
-    <main className="feedback-shell measure-v4-feedback">
+    <main className="feedback-shell measure-v4-feedback" onChange={captureFormDraft}>
       <section className="feedback-page" aria-labelledby="feedback-title">
         {persistenceError && <p className="database-error" role="alert">{persistenceError}</p>}
         <header className="feedback-header">
