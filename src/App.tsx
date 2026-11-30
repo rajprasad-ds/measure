@@ -2411,6 +2411,7 @@ function App() {
         onSave={() => void saveSession()}
         onPause={() => void pauseFeedbackForLater()}
         onCursorChange={(index) => setSession((current) => current?.phase === "feedback" ? { ...current, feedbackCursor: index } : current)}
+        onFormDraftChange={(draft) => setSession((current) => current?.phase === "feedback" ? { ...current, feedbackFormDraft: draft } : current)}
       />
     );
   }
