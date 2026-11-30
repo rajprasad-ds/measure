@@ -191,7 +191,7 @@ export default function SessionFeedbackScreen({
   onCursorChange,
 }: Props) {
   const [currentIndex, setCurrentIndex] = useState(session.feedbackCursor ?? 0);
-  useEffect(() => { onCursorChange(currentIndex); }, [currentIndex, onCursorChange]);
+  useEffect(() => { onCursorChange(currentIndex); }, [currentIndex]);
   const [showFactForm, setShowFactForm] = useState(false);
   const [solutionImageCount, setSolutionImageCount] = useState(1);
   const [actionError, setActionError] = useState<string | null>(null);
