@@ -480,3 +480,18 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .measure-chip { min-height: 58px; border-radius: 14px; }
   .measure-chip b { font-size: 15px; }
 }
+
+/* Home subject rings: animate the existing progress values on render. */
+.measure-ring-arc {
+  stroke-dashoffset: var(--measure-ring-circumference);
+  animation: measure-ring-fill 850ms cubic-bezier(.22, .8, .25, 1) forwards;
+}
+@keyframes measure-ring-fill {
+  to { stroke-dashoffset: var(--measure-ring-offset); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .measure-ring-arc {
+    animation: none;
+    stroke-dashoffset: var(--measure-ring-offset);
+  }
+}

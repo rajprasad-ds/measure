@@ -1384,3 +1384,22 @@ Implemented on `phase-1`:
 - Offline expiry is based on the device clock. Clock tampering remains out of scope.
 - Expiry cleanup detaches independently saved fact cards from the discarded attempt IDs, while preserving the cards and their images. It removes only draft image IDs found in the pending feedback snapshot when they are not referenced by any persisted question/fact card and their local image rows belong to the current account in a local, pending or failed state. It does not delete uploaded images, ambiguous/unowned images, or any independently saved fact-card image. This is targeted cleanup, not a global orphan-image sweep.
 - Browser testing is still required for feedback recovery across reload, expiry while the app is closed, the deadline boundary, and a failed IndexedDB transaction. The CI pass does not replace these lifecycle tests or Supabase RLS/migration verification.
+
+
+## Pending feedback workflow — feature branch implementation
+
+The approved workflow is:
+
+- Finishing a practice session opens its feedback screen, but the user can choose **Save for later & close** at any point.
+- Closing feedback persists the session separately and returns Home immediately. It does not consume the remaining study interval.
+- A pending-feedback indicator appears beside the existing Sync utility when at least one pending feedback item exists. It opens a dedicated list ordered by earliest deadline.
+- Pending feedback never blocks starting another practice session. Only one practice timer can run at a time.
+- Each pending item has its own session snapshot and deadline. Reopening moves that item back into the active-session recovery slot; it is removed from the pending list while being edited.
+- Submitting feedback commits only that session. Expiry/discard cleanup must not delete a different active practice snapshot or other pending feedback.
+- Existing Study Interval scheduling and the final-interval-plus-grace deadline policy are unchanged.
+
+Implementation notes:
+- IndexedDB schema version 12 adds a separate `pendingFeedback` store.
+- `ActiveSession.feedbackCursor` preserves the current question position when the feedback screen is closed and reopened.
+- The Home indicator is hidden when no pending feedback exists.
+- The feature branch and draft PR are not yet approved for merge. Automated CI and real-browser lifecycle testing are still required. In particular, test pausing during partially completed feedback, multiple pending items, reload/recovery, expiry while another practice session is active, and independent submission.

@@ -6,6 +6,7 @@ import {
   type ChapterThresholdRecord,
   type SessionRecord,
   type StudyDaySnapshotRecord,
+  type PendingFeedbackRecord,
 } from "./database";
 import type {
   FactCard,
@@ -64,6 +65,7 @@ import type { Cause, SlipSubtype } from "./lib/causes";
 import SessionRecoveryScreen from "./features/practice/SessionRecoveryScreen";
 import PracticeSessionScreen from "./features/practice/PracticeSessionScreen";
 import SessionFeedbackScreen from "./features/practice/SessionFeedbackScreen";
+import PendingFeedbackScreen from "./features/practice/PendingFeedbackScreen";
 import SessionSummaryScreen from "./features/practice/SessionSummaryScreen";
 import AccountPanel from "./features/account/AccountPanel";
 import CardsScreen from "./features/cards/CardsScreen";
@@ -80,7 +82,7 @@ const DURATIONS = [30, 45, 60, 90, 120];
 const ACTIVE_SESSION_SAVE_DEBOUNCE_MS = 300;
 
 function App() {
-  const [activeTab, setActiveTab] = useState<"practice" | "cards" | "history" | "sync">(
+  const [activeTab, setActiveTab] = useState<"practice" | "cards" | "history" | "sync" | "pending-feedback">(
     "practice",
   );
   const [setup, setSetup] = useState<SessionSetup>({
@@ -90,6 +92,8 @@ function App() {
     startingQuestion: 1,
   });
   const [session, setSession] = useState<ActiveSession | null>(null);
+  const [pendingFeedback, setPendingFeedback] = useState<PendingFeedbackRecord[]>([]);
+  const [editingPendingFeedbackId, setEditingPendingFeedbackId] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
   const [recoveryCandidate, setRecoveryCandidate] =
     useState<ActiveSessionSnapshot | null>(null);
@@ -218,7 +222,7 @@ function App() {
     );
   }
 
-  function navigate(tab: "practice" | "cards" | "history" | "sync") {
+  function navigate(tab: "practice" | "cards" | "history" | "sync" | "pending-feedback") {
     setActiveTab(tab);
   }
 
@@ -278,7 +282,10 @@ function App() {
   async function discardExpiredPendingSession(pendingSession: ActiveSession) {
     // Remove the pending session snapshot, then clean only its unreferenced,
     // account-owned local image drafts. Never cascade into independently saved cards.
-    await clearActiveSessionSnapshot();
+    const activeSnapshot = await database.activeSession.get("current");
+    if (activeSnapshot?.session.startedAt === pendingSession.startedAt) {
+      await clearActiveSessionSnapshot();
+    }
     const candidateImageIds = new Set<string>();
     Object.values(pendingSession.feedback).forEach((feedback) => {
       const questionDraft = feedback.questionDraft;
@@ -347,6 +354,23 @@ function App() {
       await database.localImageBlobs.bulkDelete(deletableIds);
     });
   }
+
+  useEffect(() => {
+    let cancelled = false;
+    database.pendingFeedback.toArray().then((items) => {
+      if (!cancelled) setPendingFeedback(items.filter((item) => item.ownerUserId === authUser?.id));
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [authUser?.id]);
+
+  useEffect(() => {
+    if (pendingFeedback.length === 0) return;
+    const timer = window.setInterval(() => {
+      const expired = pendingFeedback.filter((item) => item.deadlineAt !== null && isFeedbackExpired(item.deadlineAt, Date.now()));
+      expired.forEach((item) => void discardPendingFeedback(item));
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [pendingFeedback]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1830,7 +1854,7 @@ function App() {
       const updatedQuestionCards = new Map<string, QuestionCard>();
       await database.transaction(
         "rw",
-        [database.sessions, database.attempts, database.activeSession, database.questions, database.factCards, database.questionFactLinks],
+        [database.sessions, database.attempts, database.activeSession, database.pendingFeedback, database.questions, database.factCards, database.questionFactLinks],
         async () => {
           // Re-check inside the same local transaction as the complete feedback write.
           if (session.sessionKind === "practice" && isFeedbackExpired(session.feedbackDeadlineAt, Date.now())) {
@@ -1915,6 +1939,7 @@ function App() {
           record.feedbackSubmittedAt = new Date().toISOString();
           await database.sessions.update(record.id, { feedbackSubmittedAt: record.feedbackSubmittedAt });
           await database.activeSession.delete("current");
+          if (editingPendingFeedbackId) await database.pendingFeedback.delete(editingPendingFeedbackId);
         },
       );
       if (updatedQuestionCards.size > 0 || draftQuestions.length > 0) {
@@ -1952,6 +1977,10 @@ function App() {
       // The local transaction above is the save operation. Show the summary
       // immediately; cloud backup continues independently and must never keep
       // the Save session button in a loading state.
+      if (editingPendingFeedbackId) {
+        setPendingFeedback((items) => items.filter((item) => item.id !== editingPendingFeedbackId));
+        setEditingPendingFeedbackId(null);
+      }
       setSession({ ...session, phase: "summary", record });
       if (authUser) {
         void performSync(authUser, true);
@@ -2042,6 +2071,76 @@ function App() {
     }
   }
 
+  async function pauseFeedbackForLater() {
+    if (!session || session.phase !== "feedback" || !authUser) return;
+    try {
+      const id = editingPendingFeedbackId ?? globalThis.crypto.randomUUID();
+      const snapshot: PendingFeedbackRecord = {
+        id,
+        session,
+        lastInteractionAt: Date.now(),
+        pendingWarning: null,
+        savedAt: Date.now(),
+        ownerUserId: authUser.id,
+        deadlineAt: session.feedbackDeadlineAt ?? null,
+      };
+      if (activeSessionWriteTimeout.current !== null) {
+        window.clearTimeout(activeSessionWriteTimeout.current);
+        activeSessionWriteTimeout.current = null;
+      }
+      await activeSessionWriteQueue.current;
+      await database.transaction("rw", [database.pendingFeedback, database.activeSession], async () => {
+        await database.pendingFeedback.put(snapshot);
+        await database.activeSession.delete("current");
+      });
+      const items = await database.pendingFeedback.where("ownerUserId").equals(authUser.id).toArray();
+      setPendingFeedback(items);
+      setEditingPendingFeedbackId(null);
+      setSession(null);
+      setActiveTab("practice");
+      setPersistenceError(null);
+    } catch (error) {
+      setPersistenceError(error instanceof Error ? `Could not save feedback for later: ${error.message}` : "Could not save feedback for later.");
+    }
+  }
+
+  async function resumePendingFeedback(item: PendingFeedbackRecord) {
+    if (item.deadlineAt !== null && isFeedbackExpired(item.deadlineAt, Date.now())) {
+      await discardPendingFeedback(item);
+      return;
+    }
+    try {
+      const snapshot: ActiveSessionSnapshot = {
+        id: "current",
+        session: item.session,
+        lastInteractionAt: item.lastInteractionAt,
+        pendingWarning: null,
+        savedAt: Date.now(),
+      };
+      await database.transaction("rw", [database.activeSession, database.pendingFeedback], async () => {
+        await database.activeSession.put(snapshot);
+        await database.pendingFeedback.delete(item.id);
+      });
+      setPendingFeedback((items) => items.filter((entry) => entry.id !== item.id));
+      setEditingPendingFeedbackId(null);
+      lastInteractionAtRef.current = snapshot.lastInteractionAt;
+      setSession(item.session);
+      setActiveTab("practice");
+    } catch (error) {
+      setPersistenceError(error instanceof Error ? error.message : "Could not reopen pending feedback.");
+    }
+  }
+
+  async function discardPendingFeedback(item: PendingFeedbackRecord) {
+    try {
+      await discardExpiredPendingSession(item.session);
+      await database.pendingFeedback.delete(item.id);
+      setPendingFeedback((items) => items.filter((entry) => entry.id !== item.id));
+    } catch (error) {
+      setPersistenceError(error instanceof Error ? error.message : "Could not discard pending feedback.");
+    }
+  }
+
   async function startNewSession() {
     try {
       await clearActiveSessionSnapshot();
@@ -2107,6 +2206,10 @@ function App() {
         onDiscard={() => void discardRecoveredSession()}
       />
     );
+  }
+
+  if (!session && activeTab === "pending-feedback") {
+    return <TabScreenTransition screenKey={activeTab}><PendingFeedbackScreen items={pendingFeedback} onBack={() => setActiveTab("practice")} onResume={(item) => void resumePendingFeedback(item)} onDiscard={(item) => void discardPendingFeedback(item)} /></TabScreenTransition>;
   }
 
   if (!session && activeTab === "sync") {
@@ -2306,6 +2409,9 @@ function App() {
         onUseFactCard={useFactCardForAttempt}
         onUnlinkFactCard={unlinkFactCardForAttempt}
         onSave={() => void saveSession()}
+        onPause={() => void pauseFeedbackForLater()}
+        onCursorChange={(index) => setSession((current) => current?.phase === "feedback" ? { ...current, feedbackCursor: index } : current)}
+        onFormDraftChange={(draft) => setSession((current) => current?.phase === "feedback" ? { ...current, feedbackFormDraft: draft } : current)}
       />
     );
   }
@@ -2347,6 +2453,7 @@ function App() {
       <section className="setup-card measure-home-card" aria-labelledby="app-title">
         <section className="measure-utility-bar" aria-label="Account, backup and today's study schedule">
           <div className="measure-utility-topline">
+            {pendingFeedback.length > 0 && <button type="button" className="measure-utility-sync" onClick={() => setActiveTab("pending-feedback")}><span className="measure-sync-indicator is-pending" aria-hidden="true" /><span>{pendingFeedback.length} feedback pending</span><span aria-hidden="true">↗</span></button>}
             <button type="button" className="measure-utility-sync" onClick={() => setActiveTab("sync")}>
               <span className={`measure-sync-indicator is-${syncStatus}`} aria-hidden="true" />
               <span>{!authUser ? "Local only" : syncStatus === "syncing" ? "Syncing" : syncStatus === "error" ? "Sync issue" : pendingPhotoCount > 0 ? `${pendingPhotoCount} pending` : syncStatus === "synced" ? "Backed up" : "Backup status"}</span>

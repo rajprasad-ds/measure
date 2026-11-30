@@ -50,6 +50,10 @@ export type ActiveSession = SessionSetup & {
   questionTimesMs: Record<number, number>;
   longQuestionPromptedNumbers: number[];
   feedback: Record<number, QuestionFeedback>;
+  /** Current question index in the resumable feedback flow. */
+  feedbackCursor?: number;
+  /** Current unsent form fields, keyed by form control name, for pause/resume. */
+  feedbackFormDraft?: Record<string, string[]>;
   record: SessionRecord | null;
 };
 
