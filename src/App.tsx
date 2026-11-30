@@ -282,7 +282,10 @@ function App() {
   async function discardExpiredPendingSession(pendingSession: ActiveSession) {
     // Remove the pending session snapshot, then clean only its unreferenced,
     // account-owned local image drafts. Never cascade into independently saved cards.
-    await clearActiveSessionSnapshot();
+    const activeSnapshot = await database.activeSession.get("current");
+    if (activeSnapshot?.session.startedAt === pendingSession.startedAt) {
+      await clearActiveSessionSnapshot();
+    }
     const candidateImageIds = new Set<string>();
     Object.values(pendingSession.feedback).forEach((feedback) => {
       const questionDraft = feedback.questionDraft;
@@ -2090,9 +2093,24 @@ function App() {
       await discardPendingFeedback(item);
       return;
     }
-    setEditingPendingFeedbackId(item.id);
-    setSession(item.session);
-    setActiveTab("practice");
+    try {
+      const snapshot: ActiveSessionSnapshot = {
+        id: "current",
+        session: item.session,
+        lastInteractionAt: item.lastInteractionAt,
+        pendingWarning: null,
+        savedAt: Date.now(),
+      };
+      await database.activeSession.put(snapshot);
+      await database.pendingFeedback.delete(item.id);
+      setPendingFeedback((items) => items.filter((entry) => entry.id !== item.id));
+      setEditingPendingFeedbackId(null);
+      lastInteractionAtRef.current = snapshot.lastInteractionAt;
+      setSession(item.session);
+      setActiveTab("practice");
+    } catch (error) {
+      setPersistenceError(error instanceof Error ? error.message : "Could not reopen pending feedback.");
+    }
   }
 
   async function discardPendingFeedback(item: PendingFeedbackRecord) {
