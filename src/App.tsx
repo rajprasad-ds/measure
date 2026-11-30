@@ -2084,8 +2084,15 @@ function App() {
         ownerUserId: authUser.id,
         deadlineAt: session.feedbackDeadlineAt ?? null,
       };
-      await database.pendingFeedback.put(snapshot);
-      if (!editingPendingFeedbackId) await clearActiveSessionSnapshot();
+      if (activeSessionWriteTimeout.current !== null) {
+        window.clearTimeout(activeSessionWriteTimeout.current);
+        activeSessionWriteTimeout.current = null;
+      }
+      await activeSessionWriteQueue.current;
+      await database.transaction("rw", [database.pendingFeedback, database.activeSession], async () => {
+        await database.pendingFeedback.put(snapshot);
+        await database.activeSession.delete("current");
+      });
       const items = await database.pendingFeedback.where("ownerUserId").equals(authUser.id).toArray();
       setPendingFeedback(items);
       setEditingPendingFeedbackId(null);
@@ -2110,8 +2117,10 @@ function App() {
         pendingWarning: null,
         savedAt: Date.now(),
       };
-      await database.activeSession.put(snapshot);
-      await database.pendingFeedback.delete(item.id);
+      await database.transaction("rw", [database.activeSession, database.pendingFeedback], async () => {
+        await database.activeSession.put(snapshot);
+        await database.pendingFeedback.delete(item.id);
+      });
       setPendingFeedback((items) => items.filter((entry) => entry.id !== item.id));
       setEditingPendingFeedbackId(null);
       lastInteractionAtRef.current = snapshot.lastInteractionAt;
