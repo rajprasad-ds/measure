@@ -82,7 +82,7 @@ const DURATIONS = [30, 45, 60, 90, 120];
 const ACTIVE_SESSION_SAVE_DEBOUNCE_MS = 300;
 
 function App() {
-  const [activeTab, setActiveTab] = useState<"practice" | "cards" | "history" | "sync">(
+  const [activeTab, setActiveTab] = useState<"practice" | "cards" | "history" | "sync" | "pending-feedback">(
     "practice",
   );
   const [setup, setSetup] = useState<SessionSetup>({
@@ -362,6 +362,15 @@ function App() {
     }).catch(() => undefined);
     return () => { cancelled = true; };
   }, [authUser?.id]);
+
+  useEffect(() => {
+    if (pendingFeedback.length === 0) return;
+    const timer = window.setInterval(() => {
+      const expired = pendingFeedback.filter((item) => item.deadlineAt !== null && isFeedbackExpired(item.deadlineAt, Date.now()));
+      expired.forEach((item) => void discardPendingFeedback(item));
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [pendingFeedback]);
 
   useEffect(() => {
     let cancelled = false;
