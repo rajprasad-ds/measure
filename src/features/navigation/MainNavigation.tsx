@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 type Tab = "practice" | "cards" | "history" | "sync";
 
 type Props = {
-  activeTab: Tab;
+  activeTab: Tab | "pending-feedback";
   onNavigate: (tab: Tab) => void;
 };
 
