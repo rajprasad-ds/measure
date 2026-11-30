@@ -45,7 +45,7 @@ export default function PendingFeedbackScreen({ items, onBack, onResume, onDisca
                     </div>
                     <span className="pending-feedback-duration">{formatStopwatch(Object.values(session.questionTimesMs).reduce((sum, value) => sum + value, 0))}</span>
                   </div>
-                  <p>{completed} of {total} questions have feedback recorded</p>
+                  <p>{completed} of {total} questions have a result recorded</p>
                   <div className="pending-feedback-progress" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={completed}>
                     <span style={{ width: `${total ? (completed / total) * 100 : 0}%` }} />
                   </div>
