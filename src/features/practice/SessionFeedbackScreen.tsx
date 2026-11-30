@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import SearchSelect from "../../SearchSelect";
 import { getChapter } from "../../syllabus";
 import {
@@ -92,6 +92,9 @@ type Props = {
   onUseFactCard: (questionNumber: number, card: FactCard) => Promise<void>;
   onUnlinkFactCard: (questionNumber: number, factId: string) => Promise<void>;
   onSave: () => void;
+  onPause: () => void;
+  onCursorChange: (index: number) => void;
+  onFormDraftChange: (draft: Record<string, string[]>) => void;
 };
 
 const emptyFeedback = {
@@ -185,8 +188,39 @@ export default function SessionFeedbackScreen({
   onUseFactCard,
   onUnlinkFactCard,
   onSave,
+  onPause,
+  onCursorChange,
+  onFormDraftChange,
 }: Props) {
-  const [currentIndex, setCurrentIndex] = useState(0);
+  const feedbackRootRef = useRef<HTMLElement | null>(null);
+  const [currentIndex, setCurrentIndex] = useState(session.feedbackCursor ?? 0);
+  useEffect(() => { onCursorChange(currentIndex); }, [currentIndex]);
+  useEffect(() => {
+    const form = feedbackRootRef.current?.querySelector("form");
+    if (!form || !session.feedbackFormDraft) return;
+    Array.from(form.elements).forEach((element) => {
+      if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement)) return;
+      const values = session.feedbackFormDraft?.[element.name];
+      if (!element.name || !values) return;
+      if (element instanceof HTMLInputElement && (element.type === "checkbox" || element.type === "radio")) {
+        element.checked = values.includes(element.value);
+      } else {
+        element.value = values[0] ?? "";
+      }
+    });
+  }, [currentIndex]);
+  function captureFormDraft(event: React.FormEvent<HTMLElement>) {
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    const form = target.closest("form");
+    if (!(form instanceof HTMLFormElement)) return;
+    const draft: Record<string, string[]> = {};
+    new FormData(form).forEach((value, name) => {
+      if (typeof value !== "string") return;
+      (draft[name] ??= []).push(value);
+    });
+    onFormDraftChange(draft);
+  }
   const [showFactForm, setShowFactForm] = useState(false);
   const [solutionImageCount, setSolutionImageCount] = useState(1);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -305,6 +339,7 @@ export default function SessionFeedbackScreen({
     : undefined;
 
   function moveToStep(next: FeedbackStep) {
+    onFormDraftChange({});
     if (!questionNumber) return;
     setSlideDirection("forward");
     setFlowSteps((current) => {
@@ -558,7 +593,7 @@ export default function SessionFeedbackScreen({
     hasQuestionCapture;
 
   return (
-    <main className="feedback-shell">
+    <main className="feedback-shell measure-v4-feedback">
       <section className="feedback-page" aria-labelledby="feedback-title">
         {persistenceError && <p className="database-error" role="alert">{persistenceError}</p>}
         <header className="feedback-header">
@@ -1198,6 +1233,7 @@ export default function SessionFeedbackScreen({
 
             {feedbackDeadlineAt !== undefined && <p className="study-interval-help" role="note">Submit this feedback by {new Date(feedbackDeadlineAt).toLocaleString()}. Unsubmitted feedback is discarded after the deadline; independently saved fact cards are kept.</p>}
             <footer className="feedback-footer feedback-sequential-footer">
+              <button className="account-secondary-button" type="button" onClick={onPause} disabled={isSaving}>Save for later &amp; close</button>
               <button
                 className="account-secondary-button"
                 type="button"
@@ -1205,6 +1241,7 @@ export default function SessionFeedbackScreen({
                 onClick={() => {
                   setActionError(null);
                   setShowFactForm(false);
+                  onFormDraftChange({});
                   setCurrentIndex((index) => Math.max(0, index - 1));
                 }}
               >
@@ -1218,6 +1255,7 @@ export default function SessionFeedbackScreen({
                   onClick={() => {
                     setActionError(null);
                     setShowFactForm(false);
+                    onFormDraftChange({});
                     setCurrentIndex((index) => Math.min(questionNumbers.length - 1, index + 1));
                   }}
                 >
