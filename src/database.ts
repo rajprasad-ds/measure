@@ -318,7 +318,8 @@ class PracticeDatabase extends Dexie {
 }
 
 
-export type PendingFeedbackRecord = ActiveSessionSnapshot & {
+export type PendingFeedbackRecord = Omit<ActiveSessionSnapshot, "id"> & {
+  id: string;
   ownerUserId: string;
   deadlineAt: number | null;
 };
