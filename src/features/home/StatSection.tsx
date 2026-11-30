@@ -126,11 +126,15 @@ export default function StatSection({
     const trackOpacity = idle ? "1" : ".22";
 
     let arcs = "";
+    const ringArc = (stroke: string, arcProgress: number, opacity = "1") => {
+      const targetOffset = circumference * (1 - arcProgress);
+      return `<circle class="measure-ring-arc" cx="${RING_CENTER}" cy="${RING_CENTER}" r="${radius}" fill="none" stroke="${stroke}" stroke-opacity="${opacity}" stroke-width="${RING_STROKE}" stroke-linecap="round" stroke-dasharray="${circumference}" style="--measure-ring-circumference:${circumference};--measure-ring-offset:${targetOffset}" transform="rotate(-90 ${RING_CENTER} ${RING_CENTER})" />`;
+    };
     if (!idle && arc > 0) {
-      arcs += `<circle cx="${RING_CENTER}" cy="${RING_CENTER}" r="${radius}" fill="none" stroke="${color}" stroke-width="${RING_STROKE}" stroke-linecap="round" stroke-dasharray="${circumference * arc} ${circumference}" transform="rotate(-90 ${RING_CENTER} ${RING_CENTER})" />`;
+      arcs += ringArc(color, arc);
     }
     if (progress > 1) {
-      arcs += `<circle cx="${RING_CENTER}" cy="${RING_CENTER}" r="${radius}" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="${RING_STROKE}" stroke-linecap="round" stroke-dasharray="${circumference * Math.min(1, progress - 1)} ${circumference}" transform="rotate(-90 ${RING_CENTER} ${RING_CENTER})" />`;
+      arcs += ringArc("#fff", Math.min(1, progress - 1), ".45");
     }
 
     return `
