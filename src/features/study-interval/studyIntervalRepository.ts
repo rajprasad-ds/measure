@@ -10,6 +10,11 @@ import {
 } from "./studyInterval";
 
 export type StudyScheduleSyncStatus = "synced" | "offline" | "not-configured";
+export type StudyScheduleSyncResult = {
+  status: StudyScheduleSyncStatus;
+  schedule: WeeklyStudySchedule | null;
+  error?: string;
+};
 
 function currentTimezone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || "local";
@@ -150,7 +155,7 @@ export async function getOrCreateStudyDaySnapshot(
  */
 export async function syncStudySchedule(
   userId: string,
-): Promise<{ status: StudyScheduleSyncStatus; schedule: WeeklyStudySchedule | null }> {
+): Promise<StudyScheduleSyncResult> {
   const localRow = await database.weeklySchedules.get(userId);
   const local = localRow?.ownerUserId === userId ? localRow : undefined;
   if (!supabase) {
@@ -208,10 +213,11 @@ export async function syncStudySchedule(
     }
 
     return { status: "not-configured", schedule: null };
-  } catch {
+  } catch (error) {
     return {
       status: local ? "offline" : "not-configured",
       schedule: local?.schedule ?? null,
+      error: error instanceof Error ? error.message : "Unknown schedule sync error.",
     };
   }
 }

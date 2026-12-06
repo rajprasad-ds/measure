@@ -3,6 +3,8 @@ import type {
   ActiveSessionSnapshot,
   InactivityWarning,
 } from "./types";
+import { getActiveQuestionKey } from "./types";
+import { recordQuestionTime } from "./questionTracks";
 
 export type InactivityLimits = {
   runningQuestionMs: number;
@@ -28,7 +30,8 @@ export function getInactivityPrompt(
   if (session.phase !== "active") return null;
 
   if (session.questionStartedAt !== null) {
-    if (session.longQuestionPromptedNumbers.includes(session.questionNumber)) {
+    const questionKey = getActiveQuestionKey(session);
+    if (!questionKey || session.longQuestionPromptedNumbers.includes(questionKey)) {
       return null;
     }
 
@@ -60,20 +63,27 @@ export function finishSessionAt(
   session: ActiveSession,
   endedAt: number,
 ): ActiveSession {
-  const questionTimesMs = { ...session.questionTimesMs };
+  let finishedSession = session;
+  const questionKey = getActiveQuestionKey(session);
   if (session.questionStartedAt !== null && endedAt > session.questionStartedAt) {
-    questionTimesMs[session.questionNumber] =
-      session.questionElapsedMs + endedAt - session.questionStartedAt;
+    if (questionKey) {
+      finishedSession = recordQuestionTime(
+        session,
+        questionKey,
+        session.questionElapsedMs + endedAt - session.questionStartedAt,
+      );
+    }
   }
 
   return {
-    ...session,
+    ...finishedSession,
     phase: "feedback",
     endedAt,
     questionStartedAt: null,
-    questionTimesMs,
     questionElapsedMs:
-      questionTimesMs[session.questionNumber] ?? session.questionElapsedMs,
+      (questionKey
+        ? finishedSession.questionTimesMs[questionKey]
+        : undefined) ?? session.questionElapsedMs,
   };
 }
 
@@ -101,20 +111,22 @@ export function stopQuestionAtInactivityPrompt(
   session: ActiveSession,
   questionElapsedMs: number,
 ): ActiveSession {
-  const questionTimesMs = {
-    ...session.questionTimesMs,
-    [session.questionNumber]: questionElapsedMs,
-  };
+  const questionKey = getActiveQuestionKey(session);
+  if (!questionKey) return { ...session, questionStartedAt: null };
+  const stoppedSession = recordQuestionTime(
+    session,
+    questionKey,
+    questionElapsedMs,
+  );
 
   return {
-    ...session,
+    ...stoppedSession,
     questionElapsedMs,
     questionStartedAt: null,
-    questionTimesMs,
     longQuestionPromptedNumbers: session.longQuestionPromptedNumbers.includes(
-      session.questionNumber,
+      questionKey,
     )
       ? session.longQuestionPromptedNumbers
-      : [...session.longQuestionPromptedNumbers, session.questionNumber],
+      : [...session.longQuestionPromptedNumbers, questionKey],
   };
 }

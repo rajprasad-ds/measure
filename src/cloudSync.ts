@@ -6,6 +6,7 @@ import {
   type LocalImageRecord,
   type SessionRecord,
 } from "./database";
+import type { SessionChapterSelection } from "./features/practice/types";
 import type {
   FactCard,
   FactReviewRecord,
@@ -14,6 +15,7 @@ import type {
 } from "./features/cards/types";
 import { supabase } from "./supabase";
 import { syncStudySchedule } from "./features/study-interval/studyIntervalRepository";
+import { getChapter, getSubject } from "./syllabus";
 
 const LOCAL_CLOUD_CACHE_LIMIT = 50;
 
@@ -24,6 +26,7 @@ type CloudSession = {
   subject_name: string;
   chapter_id: string | null;
   chapter_name: string;
+  selected_chapters: Array<{ subject_id: string; chapter_id: string }> | null;
   syllabus_exam: string | null;
   started_at: string;
   ended_at: string;
@@ -43,6 +46,8 @@ type CloudAttempt = {
   id: string;
   user_id: string;
   session_id: string;
+  subject_id: string | null;
+  chapter_id: string | null;
   question_id: string | null;
   time_ms: number | string;
   result: AttemptRecord["result"];
@@ -56,6 +61,8 @@ type CloudAttempt = {
 
 type CloudWeakTopic = {
   session_id: string;
+  subject_id: string | null;
+  chapter_id: string | null;
   topic_id: string;
   topic_name: string;
   question_count: number;
@@ -267,12 +274,20 @@ function toCloudSession(
   const activeTimeMs = hasAttemptDetails
     ? validAttempts.reduce((total, attempt) => total + attempt.timeMs, 0)
     : record.activeTimeMs;
+  const selectedChapters = record.selectedChapters ??
+    (record.subjectId && record.chapterId
+      ? [{ subjectId: record.subjectId, chapterId: record.chapterId }]
+      : []);
   return {
     id: record.id,
     subject_id: record.subjectId ?? null,
     subject_name: record.subject,
     chapter_id: record.chapterId ?? null,
     chapter_name: record.chapter,
+    selected_chapters: selectedChapters.map((selection) => ({
+      subject_id: selection.subjectId,
+      chapter_id: selection.chapterId,
+    })),
     syllabus_exam: record.syllabusExam ?? null,
     started_at: record.startedAt,
     ended_at: record.endedAt,
@@ -296,14 +311,34 @@ function fromCloudSession(
   row: CloudSession,
   topics: CloudWeakTopic[],
 ): SessionRecord {
+  const selectedChapters: SessionChapterSelection[] = (
+    row.selected_chapters?.length
+      ? row.selected_chapters
+      : row.subject_id && row.chapter_id
+        ? [{ subject_id: row.subject_id, chapter_id: row.chapter_id }]
+        : []
+  ).flatMap((selection) => {
+    const subject = getSubject(selection.subject_id);
+    const chapter = getChapter(selection.subject_id, selection.chapter_id);
+    return subject && chapter
+      ? [{ subjectId: subject.id, chapterId: chapter.id }]
+      : [];
+  });
+  const subjectIds = selectedChapters.length > 0
+    ? Array.from(new Set(selectedChapters.map((selection) => selection.subjectId)))
+    : row.subject_id
+      ? [row.subject_id]
+      : [];
   return {
     id: row.id,
     ownerUserId: row.user_id,
     syncStatus: "synced",
     subject: row.subject_name,
     subjectId: row.subject_id ?? undefined,
+    subjectIds,
     chapter: row.chapter_name,
     chapterId: row.chapter_id ?? undefined,
+    selectedChapters,
     syllabusExam: row.syllabus_exam ?? undefined,
     startedAt: row.started_at,
     endedAt: row.ended_at,
@@ -325,6 +360,8 @@ function fromCloudSession(
       .map((topic) => ({
         topicId: topic.topic_id,
         topic: topic.topic_name,
+        subjectId: topic.subject_id ?? undefined,
+        chapterId: topic.chapter_id ?? undefined,
         questionCount: topic.question_count,
       })),
   };
@@ -334,6 +371,8 @@ function toCloudAttempt(attempt: AttemptRecord) {
   return {
     id: attempt.id,
     session_id: attempt.sessionId,
+    subject_id: attempt.subjectId ?? null,
+    chapter_id: attempt.chapterId ?? null,
     question_id: attempt.questionId ?? null,
     time_ms: attempt.timeMs,
     result: attempt.result,
@@ -351,6 +390,8 @@ function fromCloudAttempt(row: CloudAttempt): AttemptRecord {
     id: row.id,
     ownerUserId: row.user_id,
     sessionId: row.session_id,
+    subjectId: row.subject_id ?? undefined,
+    chapterId: row.chapter_id ?? undefined,
     questionId: row.question_id ?? undefined,
     timeMs: Number(row.time_ms),
     result: row.result,
@@ -826,6 +867,8 @@ export async function syncAccountSessions(
   for (const record of pendingRecords) {
     onSessionProgress?.(record, "syncing");
     const weakTopics = record.weakTopics.map((topic) => ({
+      subject_id: topic.subjectId ?? record.subjectId ?? null,
+      chapter_id: topic.chapterId ?? record.chapterId ?? null,
       topic_id: topic.topicId,
       topic_name: topic.topic,
       question_count: topic.questionCount,
@@ -889,7 +932,7 @@ export async function syncAccountSessions(
   const { data: sessionData, error: sessionError } = await client
     .from("sessions")
     .select(
-      "id,user_id,subject_id,subject_name,chapter_id,chapter_name,syllabus_exam,started_at,ended_at,feedback_submitted_at,planned_duration_minutes,status,session_kind,right_count,wrong_count,couldnt_solve_count,timed_question_count,active_time_ms,avg_time_per_question_ms",
+      "id,user_id,subject_id,subject_name,chapter_id,chapter_name,selected_chapters,syllabus_exam,started_at,ended_at,feedback_submitted_at,planned_duration_minutes,status,session_kind,right_count,wrong_count,couldnt_solve_count,timed_question_count,active_time_ms,avg_time_per_question_ms",
     )
     .eq("user_id", user.id)
     .order("started_at", { ascending: false })
@@ -906,7 +949,7 @@ export async function syncAccountSessions(
       .map((record) => record.id);
     const { data, error } = await client
       .from("session_weak_topics")
-      .select("session_id,topic_id,topic_name,question_count")
+      .select("session_id,subject_id,chapter_id,topic_id,topic_name,question_count")
       .in("session_id", sessionIds);
     if (error) {
       throw new Error(`Could not load cloud weak topics: ${error.message}`);

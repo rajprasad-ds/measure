@@ -6,10 +6,11 @@ import {
   stopQuestionAtInactivityPrompt,
 } from "./sessionLifecycle";
 import type { ActiveSession, ActiveSessionSnapshot } from "./types";
+import { getQuestionKey } from "./types";
 
 const session: ActiveSession = {
-  subjectId: "maths",
-  chapterId: "maths-u11",
+  ownerUserId: "u1",
+  selectedChapters: [{ subjectId: "maths", chapterId: "maths-u11" }],
   duration: 30,
   startingQuestion: 1,
   sessionKind: "practice",
@@ -17,11 +18,15 @@ const session: ActiveSession = {
   startedAt: 0,
   endsAt: 100_000,
   endedAt: null,
+  activeSubjectId: "maths",
+  questionNumbersBySubject: { maths: 1 },
+  questionNumberTextsBySubject: { maths: "1" },
   questionNumber: 1,
   questionNumberText: "1",
   questionElapsedMs: 0,
   questionStartedAt: null,
   questionTimesMs: {},
+  questionOrder: [],
   longQuestionPromptedNumbers: [],
   feedback: {},
   record: null,
@@ -29,6 +34,7 @@ const session: ActiveSession = {
 
 const snapshot: ActiveSessionSnapshot = {
   id: "current",
+  ownerUserId: "u1",
   session,
   lastInteractionAt: 0,
   pendingWarning: null,
@@ -61,7 +67,7 @@ describe("getInactivityPrompt", () => {
       ...session,
       questionElapsedMs: 8_000,
       questionStartedAt: 12_000,
-      longQuestionPromptedNumbers: [1],
+      longQuestionPromptedNumbers: [getQuestionKey("maths", 1)],
     };
 
     expect(
@@ -100,7 +106,7 @@ describe("session recovery", () => {
     expect(recovered.session.phase).toBe("feedback");
     expect(recovered.session.endedAt).toBe(100_000);
     expect(recovered.session.questionStartedAt).toBeNull();
-    expect(recovered.session.questionTimesMs[1]).toBe(14_000);
+    expect(recovered.session.questionTimesMs[getQuestionKey("maths", 1)]).toBe(14_000);
   });
 
   it("keeps an active session and its warning after a long period without confirmation", () => {
@@ -124,8 +130,10 @@ describe("session recovery", () => {
 
     const stopped = stopQuestionAtInactivityPrompt(runningSession, 8_000);
     expect(stopped.questionStartedAt).toBeNull();
-    expect(stopped.questionTimesMs[1]).toBe(8_000);
-    expect(stopped.longQuestionPromptedNumbers).toEqual([1]);
+    expect(stopped.questionTimesMs[getQuestionKey("maths", 1)]).toBe(8_000);
+    expect(stopped.longQuestionPromptedNumbers).toEqual([
+      getQuestionKey("maths", 1),
+    ]);
   });
 
   it("records elapsed time only through the session end timestamp", () => {
@@ -136,6 +144,6 @@ describe("session recovery", () => {
     };
 
     const finished = finishSessionAt(runningSession, 55_000);
-    expect(finished.questionTimesMs[1]).toBe(7_000);
+    expect(finished.questionTimesMs[getQuestionKey("maths", 1)]).toBe(7_000);
   });
 });

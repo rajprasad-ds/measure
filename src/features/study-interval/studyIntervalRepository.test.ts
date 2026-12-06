@@ -61,4 +61,16 @@ describe("weekly Study Interval schedule validation", () => {
     expect(isWeeklyStudySchedule(schedule)).toBe(false);
     expect(validateWeeklyStudySchedule(schedule).some((error) => error.includes("overlap"))).toBe(true);
   });
+
+  it("rejects intervals shorter than fifteen minutes at the repository boundary", () => {
+    const schedule = makeSchedule();
+    schedule[1] = {
+      off: false,
+      intervals: [{ id: "short", start: "07:00", end: "07:14" }],
+    };
+    expect(validateWeeklyStudySchedule(schedule)).toContain(
+      "Day 1: Interval 1 must be at least 15 minutes.",
+    );
+    expect(isWeeklyStudySchedule(schedule)).toBe(false);
+  });
 });

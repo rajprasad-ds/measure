@@ -24,4 +24,8 @@ Measure supports timed question practice, feedback, question/fact-card creation 
 - No new analytics model or fabricated historical comparisons.
 - No changes to study interval policy, feedback expiry, or session commit semantics.
 - No replacement of the existing persistence or sync architecture.
-- No fake syllabus coverage or streak values when source data is insufficient.
+- Chapter coverage is based on committed, chapter-attributed right/wrong attempts
+  meeting the configured threshold (90 by default); do not infer completion
+  merely because a chapter was selected or touched by a session.
+- Streaks use committed attempts and configured day-offs; do not imply revision
+  activity is part of the current practice streak.

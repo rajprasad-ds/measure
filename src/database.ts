@@ -1,6 +1,10 @@
 import Dexie, { type EntityTable, type Table } from "dexie";
-import type { ActiveSessionSnapshot } from "./features/practice/types";
+import type {
+  ActiveSessionSnapshot,
+  SessionChapterSelection,
+} from "./features/practice/types";
 import type { WeeklyStudySchedule } from "./features/study-interval/studyInterval";
+import { getChapter } from "./syllabus";
 
 export type WeeklyStudyScheduleRecord = {
   id: string;
@@ -43,6 +47,8 @@ export type AttemptRecord = {
   ownerUserId?: string;
   syncStatus: "local" | "pending" | "synced";
   sessionId: string;
+  subjectId?: string;
+  chapterId?: string;
   questionId?: string;
   timeMs: number;
   result: AttemptResult;
@@ -61,8 +67,10 @@ export type SessionRecord = {
   sessionKind?: "practice" | "question_revision";
   subject: string;
   subjectId?: string;
+  subjectIds?: string[];
   chapter: string;
   chapterId?: string;
+  selectedChapters?: SessionChapterSelection[];
   syllabusExam?: string;
   startedAt: string;
   endedAt: string;
@@ -79,6 +87,8 @@ export type SessionRecord = {
   weakTopics: Array<{
     topic: string;
     topicId?: string;
+    subjectId?: string;
+    chapterId?: string;
     questionCount: number;
   }>;
 };
@@ -313,6 +323,62 @@ class PracticeDatabase extends Dexie {
       studyDaySnapshots: "&id, ownerUserId, dateKey, [ownerUserId+dateKey]",
       chapterThresholds: "&id, ownerUserId, chapterId, syncStatus, updatedAt",
     });
+    this.version(13)
+      .stores({
+        sessions:
+          "&id, endedAt, subject, chapter, subjectId, chapterId, ownerUserId, syncStatus, sessionKind",
+        activeSession: "&id",
+        pendingFeedback: "&id, ownerUserId, deadlineAt, savedAt",
+        attempts:
+          "&id, sessionId, subjectId, chapterId, questionId, result, cause, ownerUserId, syncStatus, updatedAt, *topicIds",
+        questions:
+          "&id, ownerUserId, syncStatus, subjectId, chapterId, updatedAt, createdFromAttemptId, *topicIds",
+        factCards:
+          "&id, ownerUserId, syncStatus, subjectId, chapterId, kind, dueAt, updatedAt, createdFromAttemptId, *topicIds",
+        questionFactLinks:
+          "&[questionId+factId], questionId, factId, ownerUserId, syncStatus, updatedAt, deletedAt",
+        factReviews:
+          "&id, ownerUserId, syncStatus, factId, reviewedAt, updatedAt",
+        localImages:
+          "&id, status, syncStatus, ownerUserId, remoteId, createdAt",
+        localImageBlobs: "&id",
+        meta: "&id",
+        weeklySchedules: "&id, ownerUserId, updatedAt, syncStatus",
+        studyDaySnapshots: "&id, ownerUserId, dateKey, [ownerUserId+dateKey]",
+        chapterThresholds: "&id, ownerUserId, chapterId, syncStatus, updatedAt",
+      })
+      .upgrade(async (transaction) => {
+        const migrateSelectedChapters = (value: unknown) => {
+          if (!value || typeof value !== "object") return;
+          const snapshot = value as {
+            session?: {
+              selectedChapters?: SessionChapterSelection[];
+              subjectId?: string;
+              chapterId?: string;
+            };
+            subjectId?: string;
+            chapterId?: string;
+            selectedChapters?: SessionChapterSelection[];
+          };
+          const session = snapshot.session ?? snapshot;
+          if (Array.isArray(session.selectedChapters) && session.selectedChapters.length > 0) {
+            return;
+          }
+          if (
+            typeof session.subjectId === "string" &&
+            typeof session.chapterId === "string" &&
+            getChapter(session.subjectId, session.chapterId)
+          ) {
+            session.selectedChapters = [{
+              subjectId: session.subjectId as SessionChapterSelection["subjectId"],
+              chapterId: session.chapterId,
+            }];
+          }
+        };
+        await transaction.table("sessions").toCollection().modify(migrateSelectedChapters);
+        await transaction.table("activeSession").toCollection().modify(migrateSelectedChapters);
+        await transaction.table("pendingFeedback").toCollection().modify(migrateSelectedChapters);
+      });
 
   }
 }

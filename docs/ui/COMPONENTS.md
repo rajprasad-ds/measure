@@ -13,23 +13,18 @@ All interactive components must consider: default, hover, active, focus-visible,
 
 ## Create Session (primary action)
 - The strongest action and primary visual focal point on Home.
-- Keep subject, chapter, duration and starting question grouped in one clear form.
+- Keep multi-chapter selection, duration and starting question grouped in one clear form. Each selected chapter shows its subject.
 - Account settings, sync detail and schedule editing must not visually interrupt or dominate this flow.
 - Primary button must have clear enabled, disabled, loading and focus-visible states.
 
-## Four surrounding metric tiles
-- Two top tiles: average time/question and accuracy.
-- Two lower tiles: only metrics with agreed semantics and trustworthy data. Syllabus coverage is currently excluded pending a completion definition.
-- Same component geometry across all four: generous rounded corners, consistent thicker border, neutral default border, centered hierarchy.
-- Headline is white; delta is compact and adjacent.
-- Border and delta colour are derived from valid comparison only: positive/negative/neutral. Never assign a fixed colour by metric identity.
+## Practice overview
+- Subject target rows compare today's committed attempt count with each subject's previous-working-day count and sit beside progress rings.
+- Four neutral metric chips show recent accuracy, recent average time, chapter coverage, and practice streak.
+- Accuracy and average time use the last seven days with recent sessions weighted more heavily. Show a low-data/empty state rather than suggesting precision when fewer than 15 attempts/questions are available.
+- Coverage counts a syllabus chapter when its configured committed right/wrong attempt threshold is met (90 by default); selection alone is not progress.
+- The practice streak requires each subject with history to meet its daily question target; configured days off pause the streak. It is not a combined practice/revision streak.
+- Show total questions practiced and saved fact count below the metrics. "Wrong question" is excluded from questions practiced.
 - Empty: `—`, no delta. Error: retain last valid local value where safe; otherwise show unavailable.
-- Main central split numbers are larger and visually dominant compared with these four secondary tiles.
-
-## Central progress split
-- Two centered columns; large system-sans values; 1px × 90px gradient divider.
-- Secondary labels and outcome breakdown sit beneath the headline without competing.
-- States: empty/loading/error must not distort the central alignment.
 
 ## Account and sync detail
 - Full account management belongs on the Sync/account destination or a deliberate detail view, not as a large block in the Home task flow.

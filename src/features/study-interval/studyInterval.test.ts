@@ -73,6 +73,14 @@ describe("validateStudyIntervals", () => {
     ).toContain("Intervals 1 and 2 overlap.");
   });
 
+  it("rejects intervals shorter than fifteen minutes", () => {
+    expect(
+      validateStudyIntervals([
+        { id: "too-short", start: "07:00", end: "07:14" },
+      ]),
+    ).toContain("Interval 1 must be at least 15 minutes.");
+  });
+
   it("rejects overnight, zero-length and malformed intervals", () => {
     const errors = validateStudyIntervals([
       { id: "overnight", start: "22:00", end: "06:00" },

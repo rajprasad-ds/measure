@@ -1,9 +1,9 @@
 # Screen composition and choreography
 
 ## Home hierarchy (top to bottom)
-1. **Single compact utility bar:** sync state + account email/sign-out + today's study interval representation. One coherent horizontal composition; wrap intelligently only on narrow screens.
-2. **Progress overview:** two upper metric tiles (average time, accuracy), central split (questions practised, fact reviews), two lower supporting tiles only when their semantics are defined. Syllabus coverage is omitted pending a completion formula.
-3. **Create Session:** primary focal point, visually stronger than utility/status/account elements. Avoid placing a large AccountPanel between dashboard and session creation.
+1. **Single compact utility bar:** pending feedback/sync state + account email/sign-out + today's study interval. One coherent horizontal composition; wrap intelligently on narrow screens.
+2. **Practice overview:** subject target rows and progress rings; four metric chips for recent accuracy, recent average time, chapter coverage, and practice streak; a brief note about metric windows; total questions practiced and saved facts.
+3. **Create Session:** primary focal point, visually stronger than utility/status/account elements. Select one or more chapters across subjects, then duration and starting question. Avoid placing a large AccountPanel between dashboard and session creation.
 4. **Today's history:** gradient separator, bounded scrollable container, refined session cards.
 5. Other secondary information may follow without pushing the primary action below the fold unnecessarily.
 
@@ -17,12 +17,10 @@
 
 ## Dashboard spatial rules
 - Mobile-first content width around 430px.
-- Top pair and lower pair use identical rounded tile geometry and consistent border thickness.
-- All metric tiles neutral by default. Apply red/green only when a real comparison delta exists.
-- Central split has two equal columns with centered values; main values larger than surrounding tile values.
-- Divider: width 1px, height 90px, `linear-gradient(transparent, #555, transparent)`.
+- Subject target rows sit beside their progress rings; metric chips share a compact rounded geometry and neutral border.
 - Average time labels use readable durations such as `3.7s` and `1m 03s`, not stopwatch `0:03.7`.
-- No syllabus coverage until a defensible completion formula is specified.
+- Chapter coverage is the share of syllabus chapters meeting their configured right/wrong attempt threshold (90 by default); do not count chapter selection alone as coverage.
+- Accuracy and average time use the last seven days with recent sessions weighted more heavily. The streak compares each subject's daily question count with the previous working day's target; configured days off pause it.
 
 ## Navigation and viewport
 - Bottom navigation is fixed to the viewport and visible at initial load, during all Home scroll positions and on other primary pages.

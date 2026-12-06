@@ -15,9 +15,20 @@ export default function SessionRecoveryScreen({
   onDiscard,
 }: Props) {
   const { session } = snapshot;
-  const chapter = getChapter(session.subjectId, session.chapterId);
+  const subjectIds = Array.from(new Set(
+    session.selectedChapters.map((selection) => selection.subjectId),
+  ));
+  const subjectNames = subjectIds.map(
+    (subjectId) => getSubject(subjectId)?.name ?? subjectId,
+  );
+  const chapterNames = session.selectedChapters.map((selection) => {
+    const subject = getSubject(selection.subjectId);
+    const chapter = getChapter(selection.subjectId, selection.chapterId);
+    return `${subjectIds.length > 1 && subject ? `${subject.name} · ` : ""}${chapter?.name ?? selection.chapterId}`;
+  });
   const plannedTimePassed =
     session.phase === "active" && Date.now() >= session.endsAt;
+  const canResume = !session.questionTrackMigrationError;
 
   return (
     <main className="setup-shell">
@@ -25,9 +36,7 @@ export default function SessionRecoveryScreen({
         <p className="eyebrow">SESSION RECOVERY</p>
         <h1 id="resume-title">An unfinished session was saved.</h1>
         <p className="intro">
-          {getSubject(session.subjectId)?.name}
-          {chapter ? ` · ${chapter.name}` : ""}
-          {" · "}
+          {subjectNames.join(", ")} · {chapterNames.join(", ")} ·{" "}
           {session.duration} min
         </p>
         {plannedTimePassed && (
@@ -41,6 +50,11 @@ export default function SessionRecoveryScreen({
             This session ended and is waiting for question feedback.
           </p>
         )}
+        {session.questionTrackMigrationError && (
+          <p className="database-error" role="alert">
+            {session.questionTrackMigrationError}
+          </p>
+        )}
         {error && (
           <p className="database-error" role="alert">
             {error}
@@ -51,6 +65,7 @@ export default function SessionRecoveryScreen({
             className="start-button"
             type="button"
             onClick={onResume}
+            disabled={!canResume}
           >
             Resume session
           </button>

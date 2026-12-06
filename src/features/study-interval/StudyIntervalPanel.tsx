@@ -7,6 +7,7 @@ import type { SessionRecord } from "../../database";
 import {
   getPracticeTimelineSegments,
   getWeekday,
+  MIN_STUDY_INTERVAL_MINUTES,
   resolveDayIntervals,
   validateStudyIntervals,
   type WeeklyStudySchedule,
@@ -86,8 +87,11 @@ function getDayErrors(day: WeeklyStudySchedule[Weekday]): Map<string, string> {
   day.intervals.forEach((interval, index) => {
     const start = toMinutes(interval.start);
     const end = toMinutes(interval.end);
-    if (end - start < 15) {
-      errors.set(interval.id, "Intervals must be at least 15 minutes.");
+    if (end - start < MIN_STUDY_INTERVAL_MINUTES) {
+      errors.set(
+        interval.id,
+        `Intervals must be at least ${MIN_STUDY_INTERVAL_MINUTES} minutes.`,
+      );
       return;
     }
     const overlaps = day.intervals.some((other, otherIndex) =>
@@ -162,7 +166,7 @@ export default function StudyIntervalPanel({ userId, sessions }: Props) {
     setError(null);
     void (async () => {
       try {
-        await syncStudySchedule(userId);
+        const syncResult = await syncStudySchedule(userId);
         const record = await getWeeklyStudySchedule(userId);
         if (cancelled) return;
         if (record) {
@@ -178,7 +182,14 @@ export default function StudyIntervalPanel({ userId, sessions }: Props) {
           setHasSavedSchedule(false);
         }
         const day = await getOrCreateStudyDaySnapshot(userId, new Date());
-        if (!cancelled) setSnapshot(day);
+        if (!cancelled) {
+          setSnapshot(day);
+          if (syncResult.error) {
+            setError(
+              `Could not sync your Study Interval schedule. The local schedule remains available. ${syncResult.error}`,
+            );
+          }
+        }
       } catch (cause) {
         if (!cancelled) {
           setError(cause instanceof Error ? cause.message : "Could not load your study schedule.");
@@ -258,7 +269,7 @@ export default function StudyIntervalPanel({ userId, sessions }: Props) {
     }
     if (
       endAt > 1435 ||
-      endAt - startAt < 15 ||
+      endAt - startAt < MIN_STUDY_INTERVAL_MINUTES ||
       existing.some((interval) =>
         startAt < toMinutes(interval.end) && endAt > toMinutes(interval.start),
       )
@@ -350,12 +361,18 @@ export default function StudyIntervalPanel({ userId, sessions }: Props) {
     setNotice(null);
     try {
       await saveWeeklyStudySchedule(userId, schedule, undefined, new Date(), feedbackGraceHours);
-      void syncStudySchedule(userId);
+      const syncResult = await syncStudySchedule(userId);
       setHasSavedSchedule(true);
       const day = await getOrCreateStudyDaySnapshot(userId, new Date());
       setSnapshot(day);
       setIsEditing(false);
-      setNotice("Schedule saved. Changes start tomorrow; today's intervals stay as they are.");
+      if (syncResult.error) {
+        setError(
+          `Schedule saved on this device, but cloud sync failed: ${syncResult.error}`,
+        );
+      } else {
+        setNotice("Schedule saved. Changes start tomorrow; today's intervals stay as they are.");
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save your study schedule.");
     } finally {

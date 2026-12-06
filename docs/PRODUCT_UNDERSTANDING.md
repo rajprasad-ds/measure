@@ -49,10 +49,11 @@ A Google account sign-in is mandatory before a student can use practice sessions
 The student solves questions from an external book or source. Measure is primarily a smart timer and end-of-session feedback workflow; it is not choosing the questions. This is the **Step 1 workflow** and must be completed and hardened before implementing revision sessions.
 
 **Practice-session context**
-- At session setup, the student selects the subject and chapter only. Topic selection is deliberately not part of creating a session.
+- At session setup, the student selects one or more chapters, which may belong to different subjects. Topic selection is deliberately not part of creating a session.
 - Whenever topic attribution is required for an individual question or card, the student selects one or more topics through a searchable topic picker. Topic selection happens in the relevant question-feedback/card workflow, not globally at session start.
 - Questions are solved outside Measure. The app tracks time and captures useful feedback/question-bank data.
 - The question image is mandatory whenever a question is added to the question bank; typing a full PCM question is not a realistic substitute.
+- In a multi-chapter session, each valid question is attributed to one of the chapters selected at setup during feedback. A "Wrong question" may remain unattributed.
 
 **The five outcomes and their normal-practice behavior**
 
@@ -82,7 +83,7 @@ The student solves questions from an external book or source. Measure is primari
      4. Assign intrinsic difficulty (Easy / Medium / Hard).
      5. If the cause is **Forgot a fact/formula**, resolve the dependency by linking an existing fact card or creating a new fact card. The question cannot be saved until this is done.
      6. Save the question.
-   - The question inherits subject/chapter from the session. The student assigns its topic or topics using the searchable topic picker in the feedback workflow.
+   - The question uses the chapter selected for that question in the feedback workflow. The student assigns its topic or topics using the searchable topic picker.
 
 4. **Couldn't solve**
    - Uses the same mandatory diagnostic and question-capture sequence as **Wrong**.
@@ -250,21 +251,14 @@ Only one active session at a time. A paused fact revision session continues to o
 
 ## 6. Streak and daily completion
 
-The home screen shows **one combined streak**, not separate practice and revision streak counters.
+The current Home dashboard shows a **practice consistency streak** based on each subject's daily question target. It is not the combined practice-and-revision streak described as a future product direction below.
 
-A successful day requires both:
-1. At least one completed normal question-practice session.
-2. At least one completed revision session (question revision **or** fact revision).
+For the current dashboard:
+- Each subject with practice history has a daily target based on its question count from the previous working day. If there is no previous-working-day count, at least one question is required.
+- A day-off pauses the streak; subjects with no practice history do not block it.
+- The streak uses committed practice attempts, not unfinished sessions, and does not require revision activity.
 
-Both sessions must reach their completed state through feedback submission. An unfinished or cancelled session does not count.
-
-- Multiple sessions of the same type do not compensate for the missing other type.
-- Missing either requirement breaks the combined daily streak.
-- Track the current streak and the longest personal-best streak.
-- The home screen displays the combined streak only.
-- Analytics may show the separate practice/revision consistency breakdown and explain which requirement was missed.
-
-The streak is a consistency indicator, not a substitute for learning metrics.
+The combined practice-and-revision streak and personal-best tracking remain future product direction, not current behavior.
 
 ---
 
@@ -274,17 +268,14 @@ The streak is a consistency indicator, not a substitute for learning metrics.
 
 The home screen is the first screen opened. Its purpose is to make accumulated progress visible and motivate further practice/revision. It should be concise and numerical, not a chart dashboard.
 
-Expected high-priority information:
-- Today's progress alongside cumulative progress.
-- Questions successfully solved (with meaningful distinctions from attempted questions).
-- Question difficulty distribution.
-- Fact retention: successfully retained facts out of total facts, with a clearly defined meaning of “retained.”
-- Progress/coverage across subjects, chapters, and topics in compact form.
-- Current combined streak and personal best.
-- A list of revision sessions prepared for today. Tapping a session starts it.
-- A compact numerical view of today's activity and cumulative achievements.
+Current Home dashboard:
+- Subject rings compare today's committed question count with each subject's previous-working-day target.
+- Accuracy and average question time use the last seven days, with more recent sessions weighted more heavily. Low-data state is shown when fewer than 15 attempts/questions are available.
+- Chapter coverage counts chapters that meet their configured right/wrong attempt threshold (90 by default); "Couldn't solve" and "Wrong question" do not count toward that threshold.
+- A practice consistency streak summarizes whether each subject with history met its daily target. Configured day-offs pause it.
+- The total questions-practiced figure excludes "Wrong question"; active saved fact cards are shown as facts saved.
 
-Today's progress should update as completed feedback is submitted. Cumulative achievement totals should be reconciled/updated at the end of the day from committed records, without double-counting.
+Combined practice/revision streaks, personal best, prepared revision sessions, fact-retention rates, and end-of-day achievement reconciliation remain future product direction, not current dashboard behavior.
 
 **Do not put charts, graphs, detailed subject comparisons, or long historical breakdowns on the home screen.** The user explicitly wants those in Analytics.
 
@@ -386,10 +377,10 @@ No final weights, score formula, scheduler, or interval table has been approved.
 
 | Product requirement | Current repository state | Gap |
 |---|---|---|
-| Home screen as progress dashboard | Current navigation is Practice / Cards / History | No agreed home dashboard structure or consolidated achievement view |
+| Home screen as progress dashboard | Home currently shows subject daily targets, recent accuracy/time, chapter coverage, a practice streak, question total, and saved fact count | Combined practice/revision progress and the broader aspirational dashboard remain unimplemented |
 | Dedicated Analytics section | Existing History tab and stored session data | No dedicated analytics information architecture or full analytics experience established |
 | Today's and cumulative achievement metrics | Raw sessions/attempts/reviews exist | Metrics and end-of-day aggregation/reconciliation are not established as the agreed product |
-| Combined streak + personal best | Not found in current navigation/data model reviewed | Streak calculation and display need design/implementation |
+| Combined streak + personal best | Current Home streak tracks per-subject practice targets; no combined practice/revision streak or personal best | The combined streak and personal-best requirement remains unimplemented |
 | Today's prepared revision-session list | No Today/revision-planning tab in current navigation | No generated session list or plan-refresh workflow |
 | Study intervals by weekday | No schedule model/UI identified in reviewed code | Needs new settings/data model and time-aware planning |
 | Revision-time allocation and question/fact split | Not identified in current implementation | Needs settings and planning logic |

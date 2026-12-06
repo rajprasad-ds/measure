@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { SessionRecord } from "../../database";
+import type { AttemptRecord, SessionRecord } from "../../database";
 import type { SyllabusChapter } from "../../syllabus";
 import {
   getRecentAccuracy,
@@ -32,6 +32,7 @@ const RING_CENTER = 70;
 
 type Props = {
   sessions: SessionRecord[];
+  attempts: AttemptRecord[];
   chapters: SyllabusChapter[];
   chapterThresholds: Record<string, number>;
   dayOffDates: Set<string>;
@@ -59,6 +60,7 @@ function isRingIdle(target: SubjectTarget, dayOff: boolean): boolean {
 
 export default function StatSection({
   sessions,
+  attempts,
   chapters,
   chapterThresholds,
   dayOffDates,
@@ -70,7 +72,7 @@ export default function StatSection({
 
   const accuracy = getRecentAccuracy(sessions, now);
   const avgTime = getRecentAvgTimePerQuestion(sessions, now);
-  const coverage = getSyllabusCoverage(sessions, chapters, chapterThresholds);
+  const coverage = getSyllabusCoverage(sessions, chapters, chapterThresholds, attempts);
 
   const subjectIdToName = useMemo(() => {
     const map: Record<string, string> = {};
@@ -81,13 +83,13 @@ export default function StatSection({
   }, []);
 
   const targets = useMemo(
-    () => getSubjectTargets(sessions, now, subjectIdToName, dayOffDates),
-    [sessions, now, subjectIdToName, dayOffDates],
+    () => getSubjectTargets(sessions, now, subjectIdToName, dayOffDates, attempts),
+    [sessions, now, subjectIdToName, dayOffDates, attempts],
   );
 
   const streak = useMemo(
-    () => getStreak(sessions, subjectIdToName, dayOffDates, now),
-    [sessions, subjectIdToName, dayOffDates, now],
+    () => getStreak(sessions, subjectIdToName, dayOffDates, now, attempts),
+    [sessions, subjectIdToName, dayOffDates, now, attempts],
   );
 
   const dayOff = dayOffDates.has(todayKey);

@@ -37,6 +37,7 @@ export type PracticeTimelineSegment = {
 
 const MINUTES_PER_DAY = 24 * 60;
 const TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+export const MIN_STUDY_INTERVAL_MINUTES = 15;
 
 export function getLocalDateKey(date: Date): string {
   const year = date.getFullYear();
@@ -76,6 +77,10 @@ export function validateStudyIntervals(
       errors.push(`Interval ${index + 1} must use valid 24-hour times.`);
     } else if (start >= end) {
       errors.push(`Interval ${index + 1} must end after it starts on the same day.`);
+    } else if (end - start < MIN_STUDY_INTERVAL_MINUTES) {
+      errors.push(
+        `Interval ${index + 1} must be at least ${MIN_STUDY_INTERVAL_MINUTES} minutes.`,
+      );
     }
     return { index, start, end };
   });

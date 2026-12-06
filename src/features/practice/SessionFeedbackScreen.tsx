@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import SearchSelect from "../../SearchSelect";
-import { getChapter } from "../../syllabus";
+import { getChapter, getSubject } from "../../syllabus";
 import {
   CAUSE_OPTIONS,
   SLIP_SUBTYPE_OPTIONS,
@@ -12,11 +12,18 @@ import {
   canCompleteQuestionFeedback,
   getInitialFeedbackStep,
   getStepAfterCause,
+  getStepAfterChapter,
   getStepAfterResult,
   isSlowRightAttempt,
   type FeedbackStep,
 } from "./feedbackFlow";
-import type { ActiveSession, QuestionResult } from "./types";
+import {
+  getQuestionContext,
+  getTimedQuestionKeys,
+  type ActiveSession,
+  type QuestionKey,
+  type QuestionResult,
+} from "./types";
 import type { Cause, SlipSubtype } from "../../lib/causes";
 import type {
   FactCard,
@@ -39,23 +46,28 @@ type Props = {
   persistenceError: string | null;
   saveError: string | null;
   isSaving: boolean;
-  onSetQuestionResult: (questionNumber: number, result: QuestionResult) => void;
-  onSetCause: (questionNumber: number, cause: Cause) => void;
+  onSetQuestionResult: (questionKey: QuestionKey, result: QuestionResult) => void;
+  onSetQuestionChapter: (
+    questionKey: QuestionKey,
+    subjectId: string,
+    chapterId: string,
+  ) => boolean;
+  onSetCause: (questionKey: QuestionKey, cause: Cause) => void;
   onSetSlipSubtype: (
-    questionNumber: number,
+    questionKey: QuestionKey,
     subtype: SlipSubtype | null,
   ) => void;
   onSetSmarterApproach: (
-    questionNumber: number,
+    questionKey: QuestionKey,
     answer: "found" | "not_found",
   ) => void;
-  onAddTopic: (questionNumber: number, topicId: string) => void;
-  onRemoveTopic: (questionNumber: number, topicId: string) => void;
+  onAddTopic: (questionKey: QuestionKey, topicId: string) => void;
+  onRemoveTopic: (questionKey: QuestionKey, topicId: string) => void;
   questions: QuestionCard[];
   facts: FactCard[];
   links: QuestionFactLink[];
   onCreateQuestionCard: (
-    questionNumber: number,
+    questionKey: QuestionKey,
     input: Pick<
       QuestionCardInput,
       | "promptText"
@@ -65,20 +77,20 @@ type Props = {
     >,
   ) => Promise<void>;
   onUseQuestionCard: (
-    questionNumber: number,
+    questionKey: QuestionKey,
     card: QuestionCard,
   ) => Promise<void>;
   onSaveSmarterApproach: (
-    questionNumber: number,
+    questionKey: QuestionKey,
     input: Pick<QuestionCardInput, "solutionText" | "solutionImageId" | "solutionImageIds">,
   ) => Promise<void>;
   onSaveSolution: (
-    questionNumber: number,
+    questionKey: QuestionKey,
     input: Pick<QuestionCardInput, "solutionText" | "solutionImageId" | "solutionImageIds">,
   ) => Promise<void>;
-  onSaveDifficulty: (questionNumber: number, difficulty: QuestionDifficulty) => Promise<void>;
+  onSaveDifficulty: (questionKey: QuestionKey, difficulty: QuestionDifficulty) => Promise<void>;
   onCreateFactCard: (
-    questionNumber: number,
+    questionKey: QuestionKey,
     input: Pick<
       FactCardInput,
       | "kind"
@@ -89,8 +101,8 @@ type Props = {
       | "wrongBelief"
     >,
   ) => Promise<void>;
-  onUseFactCard: (questionNumber: number, card: FactCard) => Promise<void>;
-  onUnlinkFactCard: (questionNumber: number, factId: string) => Promise<void>;
+  onUseFactCard: (questionKey: QuestionKey, card: FactCard) => Promise<void>;
+  onUnlinkFactCard: (questionKey: QuestionKey, factId: string) => Promise<void>;
   onSave: () => void;
   onPause: () => void;
   onCursorChange: (index: number) => void;
@@ -108,21 +120,24 @@ function getFallbackPreviousStep(
   step: FeedbackStep,
   feedback: NonNullable<ActiveSession["feedback"][number]> | undefined,
   slowRight: boolean,
+  requiresChapter: boolean,
 ): FeedbackStep | undefined {
-  if (step === "reflection") return "result";
+  if (step === "chapter") return "result";
+  if (step === "reflection") return requiresChapter ? "chapter" : "result";
   if (step === "question") {
     if (slowRight && feedback?.smarterApproach === "found") return "reflection";
     if (feedback?.cause) return "cause";
-    return "result";
+    return requiresChapter ? "chapter" : "result";
   }
   if (step === "solution") return "question";
   if (step === "difficulty") return slowRight ? "approach" : "solution";
   if (step === "topics") return "difficulty";
   if (step === "approach") return "question";
-  if (step === "cause") return "result";
+  if (step === "cause") return requiresChapter ? "chapter" : "result";
   if (step === "slip") return "cause";
   if (step === "fact") return "topics";
   if (step === "complete") {
+    if (requiresChapter) return "chapter";
     if (slowRight) return "topics";
     if (feedback?.result === "right" || feedback?.result === "wrong_question") return "result";
     if (feedback?.cause === "missing_fact") return "fact";
@@ -136,6 +151,7 @@ function getStepTitle(
   slowRight: boolean,
   feedback?: NonNullable<ActiveSession["feedback"][number]>,
 ): string {
+  if (step === "chapter") return "Select chapter";
   if (step === "reflection") return "Reflect";
   if (step === "question") {
     return slowRight && feedback?.smarterApproach === "found"
@@ -172,6 +188,7 @@ export default function SessionFeedbackScreen({
   saveError,
   isSaving,
   onSetQuestionResult,
+  onSetQuestionChapter,
   onSetCause,
   onSetSlipSubtype,
   onSetSmarterApproach,
@@ -225,7 +242,7 @@ export default function SessionFeedbackScreen({
   const [solutionImageCount, setSolutionImageCount] = useState(1);
   const [actionError, setActionError] = useState<string | null>(null);
   const [flowSteps, setFlowSteps] = useState<
-    Record<number, { current: FeedbackStep; previous: FeedbackStep[] }>
+    Record<QuestionKey, { current: FeedbackStep; previous: FeedbackStep[] }>
   >({});
   const [slideDirection, setSlideDirection] = useState<"forward" | "back">(
     "forward",
@@ -234,18 +251,51 @@ export default function SessionFeedbackScreen({
     setShowFactForm(false);
     setActionError(null);
   }, [currentIndex]);
-  const chapter = getChapter(session.subjectId, session.chapterId);
-  const questionNumbers = useMemo(
-    () =>
-      Object.keys(session.questionTimesMs)
-        .map(Number)
-        .sort((left, right) => left - right),
-    [session.questionTimesMs],
+  const questionKeys = useMemo(
+    () => getTimedQuestionKeys(session),
+    [session.questionOrder, session.questionTimesMs],
   );
-  const questionNumber = questionNumbers[currentIndex];
-  const feedback = questionNumber
-    ? session.feedback[questionNumber] ?? emptyFeedback
+  const questionKey = questionKeys[currentIndex];
+  const questionContext = questionKey
+    ? getQuestionContext(session, questionKey)
     : undefined;
+  const questionNumber = questionContext?.questionNumber;
+  const subjectId = questionContext?.subjectId;
+  const questionChapters = session.selectedChapters.filter(
+    (selection) => selection.subjectId === subjectId,
+  );
+  const feedback = questionKey
+    ? session.feedback[questionKey] ?? emptyFeedback
+    : undefined;
+  const requiresChapter = questionChapters.length > 1;
+  const selectedChapter =
+    feedback?.subjectId && feedback.chapterId
+      ? session.selectedChapters.find(
+          (item) =>
+            item.subjectId === feedback.subjectId &&
+            item.chapterId === feedback.chapterId,
+        )
+      : questionChapters.length === 1
+        ? questionChapters[0]
+        : undefined;
+  const chapter = selectedChapter
+    ? getChapter(selectedChapter.subjectId, selectedChapter.chapterId)
+    : undefined;
+  const chapterSubject = selectedChapter
+    ? getSubject(selectedChapter.subjectId)
+    : undefined;
+  const sessionHasMultipleSubjects = new Set(
+    session.selectedChapters.map((item) => item.subjectId),
+  ).size > 1;
+  const sessionChapterLabel = session.selectedChapters
+    .map((item) => {
+      const subject = getSubject(item.subjectId);
+      const selected = getChapter(item.subjectId, item.chapterId);
+      return selected
+        ? `${sessionHasMultipleSubjects ? `${subject?.name ?? item.subjectId} · ` : ""}${selected.name}`
+        : item.chapterId;
+    })
+    .join(", ");
   const questionCard = feedback?.questionId
     ? questions.find((card) => card.id === feedback.questionId)
     : undefined;
@@ -263,7 +313,7 @@ export default function SessionFeedbackScreen({
   const linkedFacts = facts.filter(
     (fact) => linkedFactIds.has(fact.id) && !fact.deletedAt,
   );
-  const timeMs = questionNumber ? session.questionTimesMs[questionNumber] : 0;
+  const timeMs = questionKey ? session.questionTimesMs[questionKey] : 0;
   const slowRight =
     session.sessionKind === "practice" &&
     isSlowRightAttempt(feedback?.result ?? null, timeMs);
@@ -283,9 +333,14 @@ export default function SessionFeedbackScreen({
       timeMs,
       session.sessionKind,
       linkedFacts.length + (feedback?.linkedFactIds?.length ?? 0) + (feedback?.factDraft ? 1 : 0),
+      requiresChapter,
     );
-  const allComplete = questionNumbers.every((number) => {
-    const item = session.feedback[number] ?? emptyFeedback;
+  const allComplete = questionKeys.every((key) => {
+    const item = session.feedback[key] ?? emptyFeedback;
+    const context = getQuestionContext(session, key);
+    const chapterCount = session.selectedChapters.filter(
+      (selection) => selection.subjectId === context?.subjectId,
+    ).length;
     return canCompleteQuestionFeedback(
       item,
       validateAttempt({
@@ -294,10 +349,13 @@ export default function SessionFeedbackScreen({
         slipSubtype: item.slipSubtype,
         topicIds: item.topics.map((topic) => topic.id),
       }),
-      session.questionTimesMs[number],
+      session.questionTimesMs[key],
       session.sessionKind,
       links.filter((link) => link.questionId === item.questionId && !link.deletedAt && !item.unlinkedFactIds?.includes(link.factId)).length +
         (item.linkedFactIds?.length ?? 0) + (item.factDraft ? 1 : 0),
+      chapterCount > 1 &&
+        !!item.result &&
+        item.result !== "wrong_question",
     );
   });
   const activeTimeMs = Object.values(session.questionTimesMs).reduce(
@@ -306,16 +364,16 @@ export default function SessionFeedbackScreen({
   );
   const questionTopicIds = feedback?.topics.map((topic) => topic.id) ?? [];
   // Show every active fact so cross-chapter dependencies can be linked.
-  // Put facts from this session's chapter and selected topics first; search
+  // Put facts from this question's chapter and selected topics first; search
   // remains available across the user's complete fact library.
   const relatedFacts = facts
     .filter((fact) => !fact.deletedAt)
     .sort(
       (left, right) =>
-        Number(right.subjectId === session.subjectId) -
-          Number(left.subjectId === session.subjectId) ||
-        Number(right.chapterId === session.chapterId) -
-          Number(left.chapterId === session.chapterId) ||
+        Number(right.subjectId === selectedChapter?.subjectId) -
+          Number(left.subjectId === selectedChapter?.subjectId) ||
+        Number(right.chapterId === selectedChapter?.chapterId) -
+          Number(left.chapterId === selectedChapter?.chapterId) ||
         Number(
           right.topicIds.some((topicId) => questionTopicIds.includes(topicId)),
         ) -
@@ -324,32 +382,33 @@ export default function SessionFeedbackScreen({
           ) ||
         left.promptText.localeCompare(right.promptText),
     );
-  const step = questionNumber
-    ? flowSteps[questionNumber]?.current ??
+  const step = questionKey
+    ? flowSteps[questionKey]?.current ??
       getInitialFeedbackStep(
         feedback,
         slowRight,
         session.sessionKind,
         linkedFacts.length + (feedback?.linkedFactIds?.length ?? 0) + (feedback?.factDraft ? 1 : 0),
+        requiresChapter,
       )
     : "result";
-  const previousStep = questionNumber
-    ? flowSteps[questionNumber]?.previous.at(-1) ??
-      getFallbackPreviousStep(step, feedback, slowRight)
+  const previousStep = questionKey
+    ? flowSteps[questionKey]?.previous.at(-1) ??
+      getFallbackPreviousStep(step, feedback, slowRight, requiresChapter)
     : undefined;
 
   function moveToStep(next: FeedbackStep) {
     onFormDraftChange({});
-    if (!questionNumber) return;
+    if (!questionKey) return;
     setSlideDirection("forward");
     setFlowSteps((current) => {
-      const state = current[questionNumber] ?? {
+      const state = current[questionKey] ?? {
         current: step,
         previous: [],
       };
       return {
         ...current,
-        [questionNumber]: {
+        [questionKey]: {
           current: next,
           previous:
             state.current === next
@@ -361,19 +420,19 @@ export default function SessionFeedbackScreen({
   }
 
   function goBackOneStep() {
-    if (!questionNumber || !previousStep) return;
+    if (!questionKey || !previousStep) return;
     setSlideDirection("back");
     setFlowSteps((current) => {
-      const state = current[questionNumber];
+      const state = current[questionKey];
       if (!state?.previous.length) {
         return {
           ...current,
-          [questionNumber]: { current: previousStep, previous: [] },
+          [questionKey]: { current: previousStep, previous: [] },
         };
       }
       return {
         ...current,
-        [questionNumber]: {
+        [questionKey]: {
           current: state.previous[state.previous.length - 1],
           previous: state.previous.slice(0, -1),
         },
@@ -388,7 +447,7 @@ export default function SessionFeedbackScreen({
 
   async function submitQuestionCapture(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!questionNumber || session.sessionKind !== "practice") return;
+    if (!questionKey || !questionNumber || session.sessionKind !== "practice") return;
     const form = new FormData(event.currentTarget);
     const promptImageId = String(form.get("promptImageId") ?? "") || undefined;
     const promptText = String(form.get("promptText") ?? "").trim() || undefined;
@@ -399,7 +458,7 @@ export default function SessionFeedbackScreen({
     }
     setActionError(null);
     try {
-      await onCreateQuestionCard(questionNumber, {
+      await onCreateQuestionCard(questionKey, {
         promptText,
         promptImageId,
       });
@@ -411,7 +470,7 @@ export default function SessionFeedbackScreen({
 
   async function submitApproach(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!questionNumber || !hasQuestionCapture) return;
+    if (!questionKey || !hasQuestionCapture) return;
     const form = new FormData(event.currentTarget);
     const solutionImageIds = form.getAll("solutionImageIds").map(String).filter(Boolean);
     const solutionText = String(form.get("solutionText") ?? "").trim() || undefined;
@@ -423,7 +482,7 @@ export default function SessionFeedbackScreen({
 
     setActionError(null);
     try {
-      await onSaveSmarterApproach(questionNumber, {
+      await onSaveSmarterApproach(questionKey, {
         solutionText,
         solutionImageId: solutionImageIds[0],
         solutionImageIds,
@@ -436,7 +495,7 @@ export default function SessionFeedbackScreen({
 
   async function submitSolution(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!questionNumber || !hasQuestionCapture) return;
+    if (!questionKey || !hasQuestionCapture) return;
     const form = new FormData(event.currentTarget);
     const solutionImageIds = form.getAll("solutionImageIds").map(String).filter(Boolean);
     const solutionText = String(form.get("solutionText") ?? "").trim() || undefined;
@@ -448,7 +507,7 @@ export default function SessionFeedbackScreen({
 
     setActionError(null);
     try {
-      await onSaveSolution(questionNumber, {
+      await onSaveSolution(questionKey, {
         solutionText,
         solutionImageId: solutionImageIds[0],
         solutionImageIds,
@@ -460,7 +519,7 @@ export default function SessionFeedbackScreen({
   }
 
   async function saveDifficulty(difficulty: QuestionDifficulty) {
-    if (!questionNumber) return;
+    if (!questionKey) return;
     if (feedback?.difficulty) {
       if (feedback.difficulty !== difficulty) {
         setActionError("Intrinsic difficulty is fixed once selected.");
@@ -471,7 +530,7 @@ export default function SessionFeedbackScreen({
     }
     setActionError(null);
     try {
-      await onSaveDifficulty(questionNumber, difficulty);
+      await onSaveDifficulty(questionKey, difficulty);
       moveToStep("topics");
     } catch (error) {
       showError(error, "Could not save question difficulty.");
@@ -480,7 +539,7 @@ export default function SessionFeedbackScreen({
 
   async function submitFact(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!questionNumber) return;
+    if (!questionKey) return;
     const form = new FormData(event.currentTarget);
     const promptImageId = String(form.get("promptImageId") ?? "") || undefined;
     const contentImageId = String(form.get("contentImageId") ?? "") || undefined;
@@ -496,7 +555,7 @@ export default function SessionFeedbackScreen({
     }
     setActionError(null);
     try {
-      await onCreateFactCard(questionNumber, {
+      await onCreateFactCard(questionKey, {
         kind: String(form.get("kind")) as FactCardInput["kind"],
         promptText: String(form.get("promptText") ?? ""),
         promptImageId: String(form.get("promptImageId") ?? "") || undefined,
@@ -512,10 +571,10 @@ export default function SessionFeedbackScreen({
   }
 
   async function useFact(card: FactCard) {
-    if (!questionNumber) return;
+    if (!questionKey) return;
     setActionError(null);
     try {
-      await onUseFactCard(questionNumber, card);
+      await onUseFactCard(questionKey, card);
       moveToStep("complete");
     } catch (error) {
       showError(error, "Could not link the fact card.");
@@ -523,7 +582,7 @@ export default function SessionFeedbackScreen({
   }
 
   function renderTopicSelector(label: string) {
-    if (!feedback || !questionNumber) return null;
+    if (!feedback || !questionKey) return null;
     return (
       <div className="topic-entry">
         <SearchSelect
@@ -538,7 +597,7 @@ export default function SessionFeedbackScreen({
             .map((topic) => ({ id: topic.id, label: topic.name }))}
           placeholder="Search topics in this chapter"
           emptyMessage="No topics match. Try another search."
-          onChange={(topicId) => onAddTopic(questionNumber, topicId)}
+          onChange={(topicId) => onAddTopic(questionKey, topicId)}
         />
         {feedback.topics.length > 0 && (
           <ul className="topic-chips">
@@ -548,7 +607,7 @@ export default function SessionFeedbackScreen({
                 <button
                   type="button"
                   aria-label={`Remove ${topic.name}`}
-                  onClick={() => onRemoveTopic(questionNumber, topic.id)}
+                  onClick={() => onRemoveTopic(questionKey, topic.id)}
                 >
                   ×
                 </button>
@@ -565,7 +624,7 @@ export default function SessionFeedbackScreen({
       <div className="solution-image-list">
         {Array.from({ length: solutionImageCount }, (_, index) => (
           <ImageInput
-            key={`${questionNumber}-${label}-${index}`}
+            key={`${questionKey}-${label}-${index}`}
             label={`${label} ${index + 1}`}
             name="solutionImageIds"
             ownerUserId={userId}
@@ -599,8 +658,12 @@ export default function SessionFeedbackScreen({
         <header className="feedback-header">
           <div>
             <p className="eyebrow">SESSION REVIEW</p>
-            <h1 id="feedback-title">{chapter?.name}</h1>
+            <h1 id="feedback-title">{chapter?.name ?? "Practice session"}</h1>
             <p className="feedback-subtitle">
+              {chapterSubject ? `${chapterSubject.name} · ` : ""}
+              {session.selectedChapters.length > 1
+                ? `Selected: ${sessionChapterLabel} · `
+                : ""}
               One question at a time. One task at a time.
             </p>
           </div>
@@ -609,7 +672,7 @@ export default function SessionFeedbackScreen({
           </p>
         </header>
 
-        {questionNumbers.length === 0 || !feedback || !questionNumber ? (
+        {questionKeys.length === 0 || !feedback || !questionKey || !questionNumber ? (
           <>
             <p className="empty-feedback">No questions were timed in this session.</p>
             <section className="feedback-footer feedback-sequential-footer">
@@ -638,28 +701,36 @@ export default function SessionFeedbackScreen({
         ) : (
           <>
             <div className="feedback-progress" aria-live="polite">
-              <span>Question {currentIndex + 1} of {questionNumbers.length}</span>
+              <span>Question {currentIndex + 1} of {questionKeys.length}</span>
+              {questionContext && new Set(session.selectedChapters.map((item) => item.subjectId)).size > 1 && (
+                <span>{getSubject(questionContext.subjectId)?.name ?? questionContext.subjectId}</span>
+              )}
               <span>{formatStopwatch(timeMs)} solving time</span>
               <div
                 className="feedback-progress-track"
                 role="progressbar"
                 aria-valuemin={0}
-                aria-valuemax={questionNumbers.length}
+                aria-valuemax={questionKeys.length}
                 aria-valuenow={currentIndex + 1}
               >
-                <span style={{ width: `${((currentIndex + 1) / questionNumbers.length) * 100}%` }} />
+                <span style={{ width: `${((currentIndex + 1) / questionKeys.length) * 100}%` }} />
               </div>
             </div>
 
             <article className="feedback-question feedback-question-focused">
               <div className="feedback-question-heading">
-                <h2>Q{questionNumber}</h2>
+                <h2>
+                  {questionContext && new Set(session.selectedChapters.map((item) => item.subjectId)).size > 1 && (
+                    <small>{getSubject(questionContext.subjectId)?.name ?? questionContext.subjectId} · </small>
+                  )}
+                  Q{questionNumber}
+                </h2>
                 <span>{formatStopwatch(timeMs)}</span>
               </div>
 
               <section
                 className="feedback-step-panel"
-                key={`${questionNumber}-${step}`}
+                key={`${questionKey}-${step}`}
                 data-direction={slideDirection}
                 aria-live="polite"
               >
@@ -698,18 +769,19 @@ export default function SessionFeedbackScreen({
                           aria-pressed={feedback.result === result}
                           onClick={() => {
                             setActionError(null);
-                            onSetQuestionResult(questionNumber, result);
+                            onSetQuestionResult(questionKey, result);
                             const nextStep = getStepAfterResult(
                               result,
                               result === "right" &&
                                 isSlowRightAttempt(result, timeMs),
                               !!feedback.questionId,
                               session.sessionKind,
+                              requiresChapter,
                             );
                             setSlideDirection("forward");
                             setFlowSteps((current) => ({
                               ...current,
-                              [questionNumber]: {
+                              [questionKey]: {
                                 current: nextStep,
                                 previous: ["result"],
                               },
@@ -721,6 +793,59 @@ export default function SessionFeedbackScreen({
                       ))}
                     </div>
                   </fieldset>
+                )}
+
+                {step === "chapter" && (
+                  <section className="feedback-step">
+                    <h3>Which chapter is this question from?</h3>
+                    <p>
+                      Choose from the chapters selected for this session. This
+                      sets the chapter for its topics and any new question card.
+                    </p>
+                    <div className="result-options" role="group" aria-label={`Chapter for question ${questionNumber}`}>
+                      {questionChapters
+                        .filter((selection) => {
+                          const existingCard = feedback.questionId
+                            ? questions.find((card) => card.id === feedback.questionId)
+                            : undefined;
+                          return !existingCard ||
+                            (existingCard.subjectId === selection.subjectId &&
+                              existingCard.chapterId === selection.chapterId);
+                        })
+                        .map((selection) => {
+                        const subject = getSubject(selection.subjectId);
+                        const selected = getChapter(selection.subjectId, selection.chapterId);
+                        const isSelected =
+                          feedback.subjectId === selection.subjectId &&
+                          feedback.chapterId === selection.chapterId;
+                        return (
+                          <button
+                            className={isSelected ? "result-option selected" : "result-option"}
+                            key={`${selection.subjectId}:${selection.chapterId}`}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => {
+                              if (!feedback.result) return;
+                              const assigned = onSetQuestionChapter(
+                                questionKey,
+                                selection.subjectId,
+                                selection.chapterId,
+                              );
+                              if (!assigned) return;
+                              moveToStep(
+                                getStepAfterChapter(feedback.result, slowRight),
+                              );
+                            }}
+                          >
+                            {selected?.name ?? selection.chapterId}
+                            {session.selectedChapters.some(
+                              (item) => item.subjectId !== selection.subjectId,
+                            ) && subject && <small>{subject.name}</small>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
                 )}
 
                 {step === "reflection" && slowRight && (
@@ -736,7 +861,7 @@ export default function SessionFeedbackScreen({
                         type="button"
                         aria-pressed={feedback.smarterApproach === "found"}
                         onClick={() => {
-                          onSetSmarterApproach(questionNumber, "found");
+                          onSetSmarterApproach(questionKey, "found");
                           moveToStep(
                             feedback.questionId ? "approach" : "question",
                           );
@@ -749,7 +874,7 @@ export default function SessionFeedbackScreen({
                         type="button"
                         aria-pressed={feedback.smarterApproach === "not_found"}
                         onClick={() => {
-                          onSetSmarterApproach(questionNumber, "not_found");
+                          onSetSmarterApproach(questionKey, "not_found");
                           moveToStep("complete");
                         }}
                       >
@@ -809,7 +934,12 @@ export default function SessionFeedbackScreen({
                   <section className="feedback-step feedback-topics-step">
                     <h3>Attach topics</h3>
                     <p>
-                      Which topics in <strong>{chapter?.name}</strong> does this question cover?
+                      Which topics in{" "}
+                      <strong>
+                        {chapterSubject ? `${chapterSubject.name} · ` : ""}
+                        {chapter?.name}
+                      </strong>{" "}
+                      does this question cover?
                     </p>
 
                     {(questionCard || feedback?.questionDraft) && (
@@ -966,7 +1096,7 @@ export default function SessionFeedbackScreen({
                           aria-pressed={feedback.cause === value}
                           onClick={() => {
                             setActionError(null);
-                            onSetCause(questionNumber, value);
+                            onSetCause(questionKey, value);
                           }}
                         >
                           {label}
@@ -1000,7 +1130,7 @@ export default function SessionFeedbackScreen({
                           aria-pressed={feedback.slipSubtype === value}
                           onClick={() =>
                             onSetSlipSubtype(
-                              questionNumber,
+                              questionKey,
                               feedback.slipSubtype === value ? null : value,
                             )
                           }
@@ -1035,7 +1165,7 @@ export default function SessionFeedbackScreen({
                               aria-label={`Unlink ${fact.promptText || fact.contentText || "fact card"}`}
                               title="Unlink fact card"
                               onClick={() => {
-                                void onUnlinkFactCard(questionNumber, fact.id).catch((error) =>
+                                void onUnlinkFactCard(questionKey, fact.id).catch((error) =>
                                   showError(error, "Could not unlink this fact card."),
                                 );
                               }}
@@ -1058,7 +1188,10 @@ export default function SessionFeedbackScreen({
                             label: fact.promptText || fact.contentText || "Photo fact card",
                             detail: [
                               fact.kind,
-                              fact.chapterId === session.chapterId ? "Current chapter" : fact.chapterId,
+                              fact.subjectId === selectedChapter?.subjectId &&
+                                fact.chapterId === selectedChapter?.chapterId
+                                ? "Current chapter"
+                                : fact.chapterId,
                             ].join(" · "),
                           }))}
                           placeholder="Type a formula, fact, or keyword"
@@ -1247,7 +1380,7 @@ export default function SessionFeedbackScreen({
               >
                 Previous
               </button>
-              {currentIndex < questionNumbers.length - 1 ? (
+              {currentIndex < questionKeys.length - 1 ? (
                 <button
                   className="start-button"
                   type="button"
@@ -1256,7 +1389,7 @@ export default function SessionFeedbackScreen({
                     setActionError(null);
                     setShowFactForm(false);
                     onFormDraftChange({});
-                    setCurrentIndex((index) => Math.min(questionNumbers.length - 1, index + 1));
+                    setCurrentIndex((index) => Math.min(questionKeys.length - 1, index + 1));
                   }}
                 >
                   Next question

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SessionRecord } from "../database";
+import type { AttemptRecord, SessionRecord } from "../database";
 import {
   getRecentAccuracy,
   getRecentAvgTimePerQuestion,
@@ -35,6 +35,27 @@ function session(overrides: Partial<SessionRecord>): SessionRecord {
     avgTimePerQuestionMs: null,
     weakTopics: [],
     ...overrides,
+  };
+}
+
+function attempt(
+  id: string,
+  sessionId: string,
+  subjectId: string | undefined,
+  chapterId: string | undefined,
+  result: AttemptRecord["result"],
+): AttemptRecord {
+  return {
+    id,
+    sessionId,
+    subjectId,
+    chapterId,
+    syncStatus: "synced",
+    timeMs: 30_000,
+    result,
+    topicIds: [],
+    createdAt: new Date(now).toISOString(),
+    updatedAt: new Date(now).toISOString(),
   };
 }
 
@@ -143,6 +164,57 @@ describe("getSyllabusCoverage", () => {
   it("returns zero coverage for an empty syllabus", () => {
     expect(getSyllabusCoverage([], [], {})).toEqual({ percentage: 0, touched: 0, total: 0 });
   });
+
+  it("counts chapter coverage from per-attempt attribution in a multi-chapter session", () => {
+    const multiChapterSession = session({
+      id: "multi",
+      subjectId: undefined,
+      subjectIds: ["maths", "physics"],
+      chapterId: undefined,
+      selectedChapters: [
+        { subjectId: "maths", chapterId: "maths-c01" },
+        { subjectId: "physics", chapterId: "physics-c01" },
+      ],
+      rightCount: 2,
+      wrongCount: 1,
+      timedQuestionCount: 4,
+    });
+    const result = getSyllabusCoverage(
+      [multiChapterSession],
+      [
+        { id: "maths-c01", subjectId: "maths", name: "Calculus" },
+        { id: "maths-c02", subjectId: "maths", name: "Algebra" },
+        { id: "physics-c01", subjectId: "physics", name: "Mechanics" },
+      ] as any,
+      { "maths-c01": 2, "physics-c01": 1 },
+      [
+        attempt("a1", "multi", "maths", "maths-c01", "right"),
+        attempt("a2", "multi", "maths", "maths-c01", "wrong"),
+        attempt("a3", "multi", "physics", "physics-c01", "wrong"),
+        attempt("a4", "multi", undefined, undefined, "wrong_question"),
+      ],
+    );
+    expect(result.touched).toBe(2);
+  });
+
+  it("does not guess a chapter from multi-chapter session totals when attempts are unavailable", () => {
+    const result = getSyllabusCoverage([
+      session({
+        subjectId: undefined,
+        subjectIds: ["maths", "physics"],
+        chapterId: undefined,
+        selectedChapters: [
+          { subjectId: "maths", chapterId: "maths-c01" },
+          { subjectId: "physics", chapterId: "physics-c01" },
+        ],
+        rightCount: 90,
+      }),
+    ], [
+      { id: "maths-c01", subjectId: "maths", name: "Calculus" },
+      { id: "physics-c01", subjectId: "physics", name: "Mechanics" },
+    ] as any, {});
+    expect(result.touched).toBe(0);
+  });
 });
 
 describe("getSubjectTargets", () => {
@@ -175,6 +247,36 @@ describe("getSubjectTargets", () => {
       session({ sessionKind: "question_revision", timedQuestionCount: 12 }),
     ], now, subjectMap);
     expect(result.find((item) => item.subjectId === "maths")?.hasHistory).toBe(false);
+  });
+
+  it("splits multi-subject daily targets by each attempt's subject", () => {
+    const result = getSubjectTargets(
+      [
+        session({
+          id: "multi",
+          subjectId: undefined,
+          subjectIds: ["maths", "physics"],
+          chapterId: undefined,
+          selectedChapters: [
+            { subjectId: "maths", chapterId: "maths-c01" },
+            { subjectId: "physics", chapterId: "physics-c01" },
+          ],
+          timedQuestionCount: 3,
+          endedAt: onLocalDay(0),
+        }),
+      ],
+      now,
+      subjectMap,
+      new Set<string>(),
+      [
+        attempt("a1", "multi", "maths", "maths-c01", "right"),
+        attempt("a2", "multi", "maths", "maths-c01", "wrong"),
+        attempt("a3", "multi", "physics", "physics-c01", "couldnt_solve"),
+        attempt("a4", "multi", undefined, undefined, "wrong_question"),
+      ],
+    );
+    expect(result.find((item) => item.subjectId === "maths")?.todayCount).toBe(2);
+    expect(result.find((item) => item.subjectId === "physics")?.todayCount).toBe(1);
   });
 });
 

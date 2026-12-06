@@ -154,11 +154,20 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .measure-create-card .search-select-option { color:#fff; }
 .measure-create-card .search-select-option.active, .measure-create-card .search-select-option:hover { background:#292929; }
 .measure-create-card .search-select-option small { color:#999; }
-.measure-create-card .duration-options { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px; }
+.measure-create-card .selected-chapters { display:grid; gap:6px; margin:0; padding:0; list-style:none; }
+.measure-create-card .selected-chapters li { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:9px 11px; border:1px solid #333; border-radius:12px; background:#111; }
+.measure-create-card .selected-chapters li span { display:grid; gap:2px; min-width:0; }
+.measure-create-card .selected-chapters li strong { color:#fff; font-size:13px; font-weight:600; }
+.measure-create-card .selected-chapters li small { color:#999; font-size:11px; }
+.measure-create-card .selected-chapters li button { width:32px; height:32px; border:0; border-radius:9px; background:#222; color:#ccc; font-size:20px; cursor:pointer; }
+.measure-create-card .duration-options { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:6px; }
 .measure-create-card .duration-option { min-width:0; padding:8px 2px; font-size:11px; }
 .measure-create-card .setup-form input { min-height:48px; }
 .measure-create-card .start-button { display:flex; align-items:center; justify-content:center; gap:12px; margin-top:4px; }
 .measure-create-card .start-button span { font-size:20px; }
+@media (max-width:390px) {
+ .measure-create-card .duration-options { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
 .home-sync-card { overflow:hidden; }
 .home-sync-open { width:100%; display:flex; align-items:center; gap:13px; padding:15px; border:0; background:transparent; color:inherit; text-align:left; }
 .home-sync-icon { display:grid; flex:0 0 40px; width:40px; height:40px; place-items:center; border-radius:50%; background:#202020; color:var(--measure-lime); font-size:23px; }

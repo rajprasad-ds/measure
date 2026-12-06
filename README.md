@@ -40,28 +40,42 @@ build. Use `npm run build` to verify the app before deployment.
    a photo on every question prompt and on both sides of every fact card.
 6. Run `supabase/migrations/20261110230000_images_table.sql` to add the
    `images` metadata table, image-level RLS, and card→image foreign keys.
-7. Run `supabase/migrations/20261125120000_weekly_study_schedules.sql` to add
+7. Run the migrations in timestamp order:
+   - `20261123120000_wrong_question_attempts.sql`
+   - `20261123130000_question_difficulty.sql`
+   - `20261123140000_question_solution_image_list.sql`
+   - `20261123150000_fact_card_text_or_image.sql`
+   - `20261123160000_question_smarter_approach_columns.sql`
+   - `20261123170000_refresh_question_solution_constraint.sql`
+   - `20261123180000_exclude_invalid_attempts_from_session_totals.sql`
+8. Run `supabase/migrations/20261125120000_weekly_study_schedules.sql` to add
    the per-account weekly Study Interval schedule table and its RLS policies.
-8. Run `supabase/migrations/20261125130000_feedback_grace_period.sql` to add
+9. Run `supabase/migrations/20261125130000_feedback_grace_period.sql` to add
    the configurable feedback grace setting and committed feedback timestamp.
-9. In **Authentication → URL Configuration**, add the local redirect URL
+10. Run `supabase/migrations/20261125140000_chapter_thresholds.sql` to add
+   per-account chapter coverage thresholds.
+11. Run `supabase/migrations/20261126100000_multi_chapter_attempt_attribution.sql`
+   to save multiple selected chapters per session and attribute attempts and
+   weak topics to their actual subject and chapter.
+12. In **Authentication → URL Configuration**, add the local redirect URL
    `http://localhost:5173/**` (and `http://127.0.0.1:5173/**` if using that
    address) to the redirect allow list.
-10. Keep email/password authentication enabled. With email confirmation
+13. Keep email/password authentication enabled. With email confirmation
    enabled, new users must confirm the email before signing in.
-11. Start the app locally, create an account, and test a session. Existing
+14. Start the app locally, create an account, and test a session. Existing
     device-only sessions are not uploaded automatically; while signed in, use
     **Import local data to this account** to opt into uploading it.
 
 The migrations create `sessions`, `session_weak_topics`, `attempts`, `questions`,
-`fact_cards`, `question_fact_links`, `fact_reviews`, `images`, and
-`weekly_study_schedules`, enable Row Level Security, and add transaction-safe
-RPCs for syncing sessions and attempts. Weekly schedules are isolated by
-Supabase user ID.
+`fact_cards`, `question_fact_links`, `fact_reviews`, `images`,
+`weekly_study_schedules`, and `chapter_thresholds`, enable Row Level Security,
+and add transaction-safe RPCs for syncing sessions and attempts. Weekly
+schedules and chapter thresholds are isolated by Supabase user ID.
 Each account can only access its own data. The syllabus catalog remains in
-`syllabus.json`; session records store stable IDs and display names. Attempts
-do not store live question numbers. Existing saved sessions remain unchanged
-and do not receive fabricated attempt records.
+`syllabus.json`; sessions store the selected subject/chapter pairs and
+attempts store the actual subject/chapter for each question. Attempts do not
+store live question numbers. Existing saved sessions remain unchanged and do
+not receive fabricated attempt records.
 
 ## Data and offline behavior
 

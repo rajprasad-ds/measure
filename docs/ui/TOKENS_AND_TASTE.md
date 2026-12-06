@@ -1,9 +1,9 @@
 # Visual baseline: Measure
 
 ## Authority and aesthetic
-- Visual authority: `docs/design/mockup-v4.html`.
+- Visual authority: the current Home implementation. `docs/design/mockup-v4.html` is a historical style reference, not authority for current metrics or layout.
 - Target: restrained, high-contrast study instrument; deliberate, editorial, compact, not a generic admin dashboard.
-- Preserve the mockup's hierarchy, spacing, iconography, metric semantics and divider treatments, not just its palette.
+- Preserve the current dashboard's hierarchy and metric semantics; use the reference mockup only for compatible visual details.
 - Prefer native-feeling typography: system stack `-apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif`; use Roboto only where the source mockup explicitly requires it. Do not use novelty/funky display fonts for metrics.
 - SF fonts are not guaranteed on Windows/Android; fall back cleanly to system sans.
 
@@ -18,28 +18,24 @@
 | Neutral | default border, labels, separators and unknown comparisons |
 | Divider | gradient fade; never a flat solid grey rule |
 
-**Colour is semantic, not decoration.** No green/red metric border or text unless a valid comparison/calculated state supplies that meaning. No permanently green/red stat cards. When comparison is unavailable, use neutral border and omit the delta.
+**Colour is semantic, not decoration.** Keep dashboard metric chips neutral; do not introduce comparison deltas that the data does not provide.
 
 ## Typography and number formatting
-- Headline metric values: large, white, centered, tabular numerals, confident weight.
+- Metric values: clear, white, tabular numerals, confident weight.
 - Labels: small, muted, closely associated with values.
-- Change indicator: compact signed value beside headline, coloured only by meaning.
 - Average time/question: readable human duration. Prefer `3.7s` for sub-minute averages; `1m 03s` for longer values. Avoid stopwatch-looking `0:03.7` and never show hours for ordinary per-question averages.
-- Main central counts must be visibly larger than the four surrounding metric values. Use a serious system sans, not a novelty typeface.
+- Use a serious system sans, not a novelty typeface.
 
 ## Metric semantics
-- Average time: headline white; delta compares the same metric against yesterday. Higher average time is normally adverse (red); lower is favourable (green).
-- Accuracy: headline white; delta compares against yesterday. Higher is favourable (green); lower is adverse (red).
-- Delta and border meaning must be derived from a valid comparison. No comparison -> no delta and neutral border.
-- Syllabus coverage is **not currently defined**. A session touching a chapter does not mean that chapter is complete. Do not display a percentage or infer completion from session presence. Keep the metric out of the UI until a defensible completion formula and data contract are agreed.
-- Streak may be displayed only with an explicitly documented definition of an active day and consecutive-day handling.
+- Use neutral metric chips without fabricated comparison deltas.
+- Accuracy and average time use the last seven days, with recent sessions weighted more heavily; show low-data/empty states where applicable.
+- Chapter coverage is the percentage of syllabus chapters meeting their configured threshold of committed, chapter-attributed right/wrong attempts (90 by default). A session touching or selecting a chapter alone does not count as coverage; "Couldn't solve" and "Wrong question" do not count toward the threshold.
+- The current streak measures consecutive working days meeting subject question targets based on each subject's previous-working-day count; configured day-offs pause it.
 
 ## Shape, spacing and hierarchy
-- All four surrounding stat tiles share one coherent rounded-rectangle system: same generous corner radius, consistent thicker border weight, padding and alignment.
-- Default border is neutral. State colour may override it only when a valid comparison exists.
-- Main central figures dominate; surrounding four tiles are clearly secondary and should not compete in size.
-- Central split columns are centered, with a 1px × 90px vertical fade: `linear-gradient(transparent, #555, transparent)`.
-- Lower supporting metrics must not look like unstyled text or orphaned KPIs; either use the same component system or omit until designed.
+- Subject target rows and rings form the upper portion of the practice overview.
+- Four metric chips share compact rounded geometry and neutral borders; labels remain legible on narrow screens.
+- Question and saved-fact totals appear beneath the overview, not as a fabricated comparison.
 
 ## Anti-patterns
 - No redundant Today/date masthead.
@@ -49,7 +45,6 @@
 - No arbitrary colour, coloured headline values, or decorative status borders.
 - No `0:03.7` stopwatch formatting for average time/question.
 - No claim that a chapter is complete merely because it was practised.
-- No central headline numbers that are similar in size to secondary stats.
 - No account/sync/study schedule UI competing with the Create Session action.
 
 ## Motion

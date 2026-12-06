@@ -1,9 +1,9 @@
 # Decisions and gotchas
 
 ## 2026-11-25 — Dashboard metric semantics
-- Context: First Home pass coloured headline values and used oversized stopwatch formatting.
-- Decision: Headline values stay white; compact signed comparison deltas carry positive/negative colour and matching border meaning. Default borders remain neutral.
-- Why: Colour must communicate a measured change, not decorate a metric.
+- Context: An early dashboard proposal used signed comparison deltas and oversized stopwatch formatting.
+- Decision: Superseded by the current Home dashboard: metric chips are neutral, with no comparison deltas; average time uses a readable duration.
+- Why: The shipped dashboard should not imply comparisons it does not calculate.
 
 ## 2026-11-25 — Frozen study-day OFF state
 - Context: First use can create today's snapshot before a weekly schedule is saved.
@@ -11,14 +11,24 @@
 - Why: Historical/day-snapshot invariants take precedence.
 
 ## 2026-11-25 — Dashboard hierarchy
-- Context: Home used a redundant Today/date heading, flat divider, uncontained history and weak central metric hierarchy.
-- Decision: Compact utilities, gradient dividers, centered central figures, bounded history and fixed icon navigation.
-- Why: Match mockup-v4's hierarchy rather than copying only colours.
+- Context: An early Home proposal emphasized centered central figures and gradient dividers.
+- Decision: The current Home uses compact utilities, subject target rows/rings, four metric chips, a primary session form, history, and fixed icon navigation.
+- Why: Preserve the intentional shipped hierarchy rather than applying the old mockup literally.
 
 ## 2026-11-25 — Syllabus coverage is undefined
 - Context: Earlier Home code counted any chapter touched by a session as covered and presented a percentage.
-- Decision: Do not display syllabus coverage until a real completion formula and supporting data model are agreed. A session touching a chapter is not completion.
-- Why: Avoid misleading progress claims.
+- Decision: Do not treat merely touching a chapter as completion. **Superseded on 2026-11-26:** coverage now uses a per-chapter threshold of committed right/wrong attempts (90 by default), based on attempt-level chapter attribution.
+- Why: Avoid misleading progress claims while allowing a measurable practice threshold.
+
+## 2026-11-26 — Multi-chapter practice attribution
+- Context: Practice sheets can contain questions from multiple chapters and subjects.
+- Decision: Allow multiple subject/chapter selections at setup; assign each valid attempt to one selected chapter during feedback. "Wrong question" may remain unattributed.
+- Why: Keep session setup focused while preserving accurate chapter/topic analytics and card attribution.
+
+## 2026-11-26 — Current Home dashboard semantics
+- Context: Several product notes described an aspirational dashboard that differs from the shipped Home screen.
+- Decision: Document actual metrics separately from future goals: subject targets compare today's committed question counts with the previous working day; accuracy and average time are recent seven-day, recency-weighted measures; chapter coverage uses the configured right/wrong threshold; the current streak is practice-only and pauses on configured days off.
+- Why: Keep product documentation aligned with the intentional production dashboard without implying unimplemented combined practice/revision streaks.
 
 ## 2026-11-25 — Fixed navigation and transformed ancestors
 - Context: Bottom navigation appeared only after scrolling to the end of Home despite fixed-position styling.

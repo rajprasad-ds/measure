@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import {
   database,
@@ -39,7 +39,6 @@ import {
   getChapter,
   getSubject,
   jeeSyllabus,
-  type SyllabusSubjectId,
 } from "./syllabus";
 import {
   finishSessionAt,
@@ -51,9 +50,22 @@ import type {
   ActiveSession,
   ActiveSessionSnapshot,
   InactivityWarning,
+  QuestionKey,
   QuestionResult,
   SessionSetup,
 } from "./features/practice/types";
+import {
+  getActiveQuestionKey,
+  getFeedbackChapter,
+  getQuestionContext,
+  getQuestionKey,
+  getTimedQuestionKeys,
+} from "./features/practice/types";
+import {
+  recordQuestionTime,
+  normalizeQuestionTracks,
+  switchQuestionSubject,
+} from "./features/practice/questionTracks";
 import { SMARTER_APPROACH_THRESHOLD_MS } from "./features/practice/feedbackFlow";
 import {
   formatStopwatch,
@@ -78,16 +90,20 @@ import { getOrCreateStudyDaySnapshot, syncStudySchedule } from "./features/study
 import { getFeedbackDeadlineAt, isFeedbackExpired } from "./features/study-interval/feedbackDeadline";
 import TabScreenTransition from "./design-system/TabScreenTransition";
 
-const DURATIONS = [30, 45, 60, 90, 120];
+const DURATIONS = [30, 45, 60, 90, 120, 180];
 const ACTIVE_SESSION_SAVE_DEBOUNCE_MS = 300;
+const ACTIVE_SESSION_ID_PREFIX = "current:";
+
+function activeSessionId(ownerUserId: string): string {
+  return `${ACTIVE_SESSION_ID_PREFIX}${ownerUserId}`;
+}
 
 function App() {
   const [activeTab, setActiveTab] = useState<"practice" | "cards" | "history" | "sync" | "pending-feedback">(
     "practice",
   );
   const [setup, setSetup] = useState<SessionSetup>({
-    subjectId: "maths",
-    chapterId: "",
+    selectedChapters: [],
     duration: 60,
     startingQuestion: 1,
   });
@@ -117,6 +133,14 @@ function App() {
   const [isStartingSession, setIsStartingSession] = useState(false);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
+  const sessionAccountId = useRef<string | null>(null);
+  const visiblePendingFeedback = useMemo(
+    () =>
+      authUser
+        ? pendingFeedback.filter((item) => item.ownerUserId === authUser.id)
+        : [],
+    [authUser?.id, pendingFeedback],
+  );
   const [authMessage, setAuthMessage] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [isSubmittingAuth, setIsSubmittingAuth] = useState(false);
@@ -167,7 +191,12 @@ function App() {
     void (async () => {
       try {
         // Load the recurring schedule before creating today's immutable snapshot.
-        await syncStudySchedule(authUser.id);
+        const scheduleSync = await syncStudySchedule(authUser.id);
+        if (scheduleSync.error) {
+          setStudyIntervalError(
+            `Could not sync your Study Interval schedule. The local schedule remains available. ${scheduleSync.error}`,
+          );
+        }
         await getOrCreateStudyDaySnapshot(authUser.id, new Date());
         const [snapshots, thresholdRecords] = await Promise.all([
           database.studyDaySnapshots.where("ownerUserId").equals(authUser.id).toArray(),
@@ -232,12 +261,18 @@ function App() {
 
   function persistActiveSessionSnapshot() {
     const currentSession = sessionRef.current;
-    if (!currentSession || currentSession.phase === "summary") {
+    if (
+      !authUser ||
+      !currentSession ||
+      currentSession.ownerUserId !== authUser.id ||
+      currentSession.phase === "summary"
+    ) {
       return Promise.resolve();
     }
 
     const snapshot: ActiveSessionSnapshot = {
-      id: "current",
+      id: activeSessionId(authUser.id),
+      ownerUserId: authUser.id,
       session: currentSession,
       lastInteractionAt: lastInteractionAtRef.current,
       pendingWarning: pendingWarningRef.current,
@@ -271,18 +306,24 @@ function App() {
   }
 
   async function clearActiveSessionSnapshot() {
+    if (!authUser) throw new Error("Sign in to clear this account’s active session.");
     if (activeSessionWriteTimeout.current !== null) {
       window.clearTimeout(activeSessionWriteTimeout.current);
       activeSessionWriteTimeout.current = null;
     }
     await activeSessionWriteQueue.current;
-    await database.activeSession.delete("current");
+    await database.activeSession.delete(activeSessionId(authUser.id));
     setPersistenceError(null);
   }
   async function discardExpiredPendingSession(pendingSession: ActiveSession) {
+    if (!authUser || pendingSession.ownerUserId !== authUser.id) {
+      throw new Error("This pending session belongs to a different account.");
+    }
     // Remove the pending session snapshot, then clean only its unreferenced,
     // account-owned local image drafts. Never cascade into independently saved cards.
-    const activeSnapshot = await database.activeSession.get("current");
+    const activeSnapshot = authUser
+      ? await database.activeSession.get(activeSessionId(authUser.id))
+      : undefined;
     if (activeSnapshot?.session.startedAt === pendingSession.startedAt) {
       await clearActiveSessionSnapshot();
     }
@@ -356,36 +397,90 @@ function App() {
   }
 
   useEffect(() => {
+    setPendingFeedback([]);
+    if (isAuthLoading || !authUser) return;
     let cancelled = false;
-    database.pendingFeedback.toArray().then((items) => {
-      if (!cancelled) setPendingFeedback(items.filter((item) => item.ownerUserId === authUser?.id));
-    }).catch(() => undefined);
+    database.pendingFeedback.where("ownerUserId").equals(authUser.id).toArray()
+      .then((items) => {
+        if (!cancelled) {
+          setPendingFeedback(
+            items.map((item) => ({
+              ...item,
+              session: normalizeQuestionTracks(item.session),
+            })),
+          );
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setPersistenceError(
+            error instanceof Error
+              ? `Could not load pending feedback: ${error.message}`
+              : "Could not load pending feedback.",
+          );
+        }
+      });
     return () => { cancelled = true; };
-  }, [authUser?.id]);
+  }, [authUser?.id, isAuthLoading]);
 
   useEffect(() => {
-    if (pendingFeedback.length === 0) return;
+    if (visiblePendingFeedback.length === 0) return;
     const timer = window.setInterval(() => {
-      const expired = pendingFeedback.filter((item) => item.deadlineAt !== null && isFeedbackExpired(item.deadlineAt, Date.now()));
+      const expired = visiblePendingFeedback.filter((item) => item.deadlineAt !== null && isFeedbackExpired(item.deadlineAt, Date.now()));
       expired.forEach((item) => void discardPendingFeedback(item));
     }, 30_000);
     return () => window.clearInterval(timer);
-  }, [pendingFeedback]);
+  }, [visiblePendingFeedback]);
 
   useEffect(() => {
     let cancelled = false;
+    if (isAuthLoading) return () => { cancelled = true; };
+    if (!authUser) {
+      setRecoveryCandidate(null);
+      setIsLoadingActiveSession(false);
+      return () => { cancelled = true; };
+    }
+    setIsLoadingActiveSession(true);
     database.activeSession
-      .get("current")
-      .then((snapshot) => {
-        if (cancelled || !snapshot) return;
+      .get(activeSessionId(authUser.id))
+      .then(async (currentSnapshot) => {
+        let snapshot = currentSnapshot;
+        if (!snapshot) {
+          const legacy = await database.activeSession.get("current");
+          const legacyOwnerUserId =
+            legacy?.ownerUserId ?? legacy?.session.ownerUserId;
+          if (legacy && legacyOwnerUserId === authUser.id) {
+            const migrated = {
+              ...legacy,
+              id: activeSessionId(authUser.id),
+              ownerUserId: authUser.id,
+            };
+            await database.transaction("rw", database.activeSession, async () => {
+              await database.activeSession.put(migrated);
+              await database.activeSession.delete("current");
+            });
+            snapshot = migrated;
+          } else if (legacy && !legacyOwnerUserId) {
+            setPersistenceError(
+              "An older active session could not be matched safely to this account, so it was not reopened. Its local snapshot was left untouched.",
+            );
+          }
+        }
+        if (
+          cancelled ||
+          !snapshot ||
+          snapshot.ownerUserId !== authUser.id
+        ) return;
+        const trackSession = normalizeQuestionTracks(snapshot.session);
         const normalized: ActiveSessionSnapshot = {
           ...snapshot,
           session: {
-            ...snapshot.session,
+            ...trackSession,
+            ownerUserId: authUser.id,
             feedback: Object.fromEntries(
-              Object.entries(snapshot.session.feedback ?? {}).map(
-                ([questionNumber, feedback]) => [
-                  questionNumber,
+              Object.entries(trackSession.feedback ?? {}).map(
+                ([questionKey, feedback]) => [
+                  questionKey,
                   {
                     ...feedback,
                     cause: feedback.cause ?? null,
@@ -395,9 +490,12 @@ function App() {
               ),
             ),
             longQuestionPromptedNumbers:
-              snapshot.session.longQuestionPromptedNumbers ?? [],
+              trackSession.longQuestionPromptedNumbers ?? [],
           },
         };
+        if (normalized.session.questionTrackMigrationError) {
+          setPersistenceError(normalized.session.questionTrackMigrationError);
+        }
         lastInteractionAtRef.current = normalized.lastInteractionAt;
         setRecoveryCandidate(normalized);
       })
@@ -417,7 +515,18 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [authUser?.id, isAuthLoading]);
+
+  useEffect(() => {
+    if (isAuthLoading) return;
+    if (sessionAccountId.current === authUser?.id) return;
+    sessionAccountId.current = authUser?.id ?? null;
+    setSession(null);
+    setRecoveryCandidate(null);
+    setPendingWarning(null);
+    pendingWarningRef.current = null;
+    setEditingPendingFeedbackId(null);
+  }, [authUser?.id, isAuthLoading]);
 
   useEffect(() => {
     if (!session || session.phase === "summary") return;
@@ -890,7 +999,7 @@ function App() {
       setSession((current) =>
         current?.phase === "active" &&
         current.questionStartedAt !== null &&
-        current.questionNumber === session.questionNumber
+        getActiveQuestionKey(current) === getActiveQuestionKey(session)
           ? stopQuestionAtInactivityPrompt(
               current,
               questionElapsedMs,
@@ -913,7 +1022,15 @@ function App() {
     ? session.questionElapsedMs +
       (session.questionStartedAt === null ? 0 : now - session.questionStartedAt)
     : 0;
-  const setupSubject = getSubject(setup.subjectId);
+  const availableChapterOptions = jeeSyllabus.subjects.flatMap((subject) =>
+    subject.chapters.map((chapter) => ({
+      subjectId: subject.id,
+      chapterId: chapter.id,
+      key: `${subject.id}:${chapter.id}`,
+      name: chapter.name,
+      detail: `${subject.name} · Unit ${chapter.unit}`,
+    })),
+  );
   const savedQuestionCount = savedSessions.reduce(
     (total, record) =>
       total +
@@ -1038,6 +1155,15 @@ function App() {
   async function startSession(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!authUser || isStartingSession) return;
+    if (
+      setup.selectedChapters.length === 0 ||
+      setup.selectedChapters.some(
+        ({ subjectId, chapterId }) => !getChapter(subjectId, chapterId),
+      )
+    ) {
+      setStudyIntervalError("Select at least one valid chapter for this session.");
+      return;
+    }
     setIsStartingSession(true);
     setStudyIntervalError(null);
     const startedAt = Date.now();
@@ -1060,8 +1186,18 @@ function App() {
       pendingWarningRef.current = null;
       setPendingWarning(null);
       setNow(startedAt);
+      const subjectIds = Array.from(
+        new Set(setup.selectedChapters.map(({ subjectId }) => subjectId)),
+      );
+      const questionNumbersBySubject = Object.fromEntries(
+        subjectIds.map((subjectId) => [subjectId, setup.startingQuestion]),
+      );
+      const questionNumberTextsBySubject = Object.fromEntries(
+        subjectIds.map((subjectId) => [subjectId, String(setup.startingQuestion)]),
+      );
       setSession({
         ...setup,
+        ownerUserId: authUser.id,
         sessionKind: "practice",
         phase: "active",
         startedAt,
@@ -1069,11 +1205,15 @@ function App() {
         endsAt: getPracticeSessionEndAt(startedAt, startedAt + setup.duration * 60_000, activeInterval.endAt),
         endedAt: null,
         feedbackDeadlineAt: getFeedbackDeadlineAt(new Date(startedAt), daySnapshot.schedule, daySnapshot.feedbackGraceHours ?? 6) ?? undefined,
+        activeSubjectId: subjectIds[0],
+        questionNumbersBySubject,
+        questionNumberTextsBySubject,
         questionNumber: setup.startingQuestion,
         questionNumberText: String(setup.startingQuestion),
         questionElapsedMs: 0,
         questionStartedAt: null,
         questionTimesMs: {},
+        questionOrder: [],
         longQuestionPromptedNumbers: [],
         feedback: {},
         record: null,
@@ -1091,25 +1231,46 @@ function App() {
     const timestamp = Date.now();
     setNow(timestamp);
     if (session.questionStartedAt === null) {
-      setSession({ ...session, questionStartedAt: timestamp });
+      setSession({
+        ...session,
+        questionStartedAt: timestamp,
+        questionNumbersBySubject: {
+          ...session.questionNumbersBySubject,
+          [session.activeSubjectId]: session.questionNumber,
+        },
+        questionNumberTextsBySubject: {
+          ...session.questionNumberTextsBySubject,
+          [session.activeSubjectId]: session.questionNumberText,
+        },
+      });
       return;
     }
 
     const elapsedMs =
       session.questionElapsedMs + timestamp - session.questionStartedAt;
-    const questionTimesMs = {
-      ...session.questionTimesMs,
-      [session.questionNumber]: elapsedMs,
-    };
+    const questionKey = getActiveQuestionKey(session);
+    if (!questionKey) return;
+    const recordedSession = recordQuestionTime(session, questionKey, elapsedMs);
     const nextQuestionNumber = session.questionNumber + 1;
+    const nextQuestionKey = getQuestionKey(
+      session.activeSubjectId,
+      nextQuestionNumber,
+    );
 
     setSession({
-      ...session,
+      ...recordedSession,
       questionNumber: nextQuestionNumber,
       questionNumberText: String(nextQuestionNumber),
-      questionElapsedMs: questionTimesMs[nextQuestionNumber] ?? 0,
+      questionElapsedMs: recordedSession.questionTimesMs[nextQuestionKey] ?? 0,
       questionStartedAt: null,
-      questionTimesMs,
+      questionNumbersBySubject: {
+        ...session.questionNumbersBySubject,
+        [session.activeSubjectId]: nextQuestionNumber,
+      },
+      questionNumberTextsBySubject: {
+        ...session.questionNumberTextsBySubject,
+        [session.activeSubjectId]: String(nextQuestionNumber),
+      },
     });
   }
 
@@ -1120,7 +1281,18 @@ function App() {
       ...session,
       questionNumber: nextQuestionNumber,
       questionNumberText: String(nextQuestionNumber),
-      questionElapsedMs: session.questionTimesMs[nextQuestionNumber] ?? 0,
+      questionElapsedMs:
+        session.questionTimesMs[
+          getQuestionKey(session.activeSubjectId, nextQuestionNumber)
+        ] ?? 0,
+      questionNumbersBySubject: {
+        ...session.questionNumbersBySubject,
+        [session.activeSubjectId]: nextQuestionNumber,
+      },
+      questionNumberTextsBySubject: {
+        ...session.questionNumberTextsBySubject,
+        [session.activeSubjectId]: String(nextQuestionNumber),
+      },
     });
   }
 
@@ -1128,13 +1300,26 @@ function App() {
     if (!session || session.questionStartedAt !== null) return;
     if (!/^\d*$/.test(value)) return;
     const parsed = Number(value);
+    const validQuestionNumber =
+      Number.isSafeInteger(parsed) && parsed > 0;
+    const questionKey = validQuestionNumber
+      ? getQuestionKey(session.activeSubjectId, parsed)
+      : undefined;
     setSession({
       ...session,
       questionNumberText: value,
-      ...(Number.isSafeInteger(parsed) && parsed > 0
+      questionNumberTextsBySubject: {
+        ...session.questionNumberTextsBySubject,
+        [session.activeSubjectId]: value,
+      },
+      ...(validQuestionNumber
         ? {
             questionNumber: parsed,
-            questionElapsedMs: session.questionTimesMs[parsed] ?? 0,
+            questionElapsedMs: session.questionTimesMs[questionKey!] ?? 0,
+            questionNumbersBySubject: {
+              ...session.questionNumbersBySubject,
+              [session.activeSubjectId]: parsed,
+            },
           }
         : {}),
     });
@@ -1147,14 +1332,42 @@ function App() {
         setSession({
           ...session,
           questionNumberText: String(session.questionNumber),
+          questionNumberTextsBySubject: {
+            ...session.questionNumberTextsBySubject,
+            [session.activeSubjectId]: String(session.questionNumber),
+          },
         });
     } else {
         setSession({
           ...session,
           questionNumber: parsed,
           questionNumberText: String(parsed),
+          questionNumbersBySubject: {
+            ...session.questionNumbersBySubject,
+            [session.activeSubjectId]: parsed,
+          },
+          questionNumberTextsBySubject: {
+            ...session.questionNumberTextsBySubject,
+            [session.activeSubjectId]: String(parsed),
+          },
+          questionElapsedMs:
+            session.questionTimesMs[
+              getQuestionKey(session.activeSubjectId, parsed)
+            ] ?? 0,
         });
     }
+  }
+
+  function selectSessionSubject(subjectId: ActiveSession["activeSubjectId"]) {
+    if (!session || session.phase !== "active" || pendingWarning) return;
+    const switchedAt = Date.now();
+    lastInteractionAtRef.current = switchedAt;
+    setNow(switchedAt);
+    setSession((current) =>
+      current?.phase === "active"
+        ? switchQuestionSubject(current, subjectId, switchedAt)
+        : current,
+    );
   }
 
   function endSession(endedAt = Date.now()) {
@@ -1176,13 +1389,16 @@ function App() {
     scheduleActiveSessionSave();
   }
 
-  function setQuestionResult(questionNumber: number, result: QuestionResult) {
-    const current = session?.feedback[questionNumber] ?? {
+  function setQuestionResult(questionKey: QuestionKey, result: QuestionResult) {
+    const current = session?.feedback[questionKey] ?? {
       result: null,
       cause: null,
       slipSubtype: null,
       topics: [],
     };
+    const context = session
+      ? getQuestionContext(session, questionKey)
+      : undefined;
     const resultChanged = current.result !== result;
 
     // A result change invalidates every result-dependent capture. Clear the
@@ -1203,8 +1419,9 @@ function App() {
       }
     }
 
-    updateFeedbackForQuestion(questionNumber, (latest) => ({
+    updateFeedbackForQuestion(questionKey, (latest) => ({
       ...latest,
+      ...(context ? { subjectId: context.subjectId } : {}),
       result,
       ...(resultChanged
         ? {
@@ -1231,20 +1448,56 @@ function App() {
     }));
   }
 
+  function setQuestionChapter(
+    questionKey: QuestionKey,
+    subjectId: string,
+    chapterId: string,
+  ): boolean {
+    if (!session) return false;
+    const selection = session.selectedChapters.find(
+      (item) => item.subjectId === subjectId && item.chapterId === chapterId,
+    );
+    if (!selection) return false;
+    const current = session.feedback[questionKey];
+    if (!current) return false;
+    const existingCard = current.questionId
+      ? questionCards.find((card) => card.id === current.questionId)
+      : undefined;
+    if (
+      existingCard &&
+      (existingCard.subjectId !== subjectId || existingCard.chapterId !== chapterId)
+    ) {
+      setPersistenceError("This question card belongs to a different chapter. Keep its assigned chapter or choose a matching card.");
+      return false;
+    }
+
+    updateFeedbackForQuestion(questionKey, (feedback) => ({
+      ...feedback,
+      subjectId: selection.subjectId,
+      chapterId: selection.chapterId,
+      ...(feedback.subjectId !== selection.subjectId ||
+      feedback.chapterId !== selection.chapterId
+        ? { topics: [] }
+        : {}),
+    }));
+    setPersistenceError(null);
+    return true;
+  }
+
   function setSmarterApproach(
-    questionNumber: number,
+    questionKey: QuestionKey,
     answer: "found" | "not_found",
   ) {
-    updateFeedbackForQuestion(questionNumber, (current) => ({
+    updateFeedbackForQuestion(questionKey, (current) => ({
       ...current,
       smarterApproach: answer,
       smarterApproachSaved: undefined,
     }));
   }
 
-  function setQuestionCause(questionNumber: number, cause: Cause) {
+  function setQuestionCause(questionKey: QuestionKey, cause: Cause) {
     if (!session) return;
-    const current = session.feedback[questionNumber] ?? {
+    const current = session.feedback[questionKey] ?? {
       result: null,
       cause: null,
       slipSubtype: null,
@@ -1268,7 +1521,7 @@ function App() {
       ...session,
       feedback: {
         ...session.feedback,
-        [questionNumber]: {
+        [questionKey]: {
           ...current,
           cause,
           slipSubtype: cause === "slip" ? current.slipSubtype : null,
@@ -1278,11 +1531,11 @@ function App() {
   }
 
   function setQuestionSlipSubtype(
-    questionNumber: number,
+    questionKey: QuestionKey,
     subtype: SlipSubtype | null,
   ) {
     if (!session) return;
-    const current = session.feedback[questionNumber] ?? {
+    const current = session.feedback[questionKey] ?? {
       result: null,
       cause: null,
       slipSubtype: null,
@@ -1292,22 +1545,25 @@ function App() {
       ...session,
       feedback: {
         ...session.feedback,
-        [questionNumber]: { ...current, slipSubtype: subtype },
+        [questionKey]: { ...current, slipSubtype: subtype },
       },
     });
   }
 
-  function addTopic(questionNumber: number, topicId: string) {
+  function addTopic(questionKey: QuestionKey, topicId: string) {
     if (!session) return;
-    const current = session.feedback[questionNumber] ?? {
+    const current = session.feedback[questionKey] ?? {
       result: null,
       cause: null,
       slipSubtype: null,
       topics: [],
     };
-    const topic = getChapter(session.subjectId, session.chapterId)?.topics.find(
+    const selection = getFeedbackChapter(session, current);
+    const topic = selection
+      ? getChapter(selection.subjectId, selection.chapterId)?.topics.find(
       (candidate) => candidate.id === topicId,
-    );
+        )
+      : undefined;
     if (!topic || current.topics.some((existing) => existing.id === topic.id)) {
       return;
     }
@@ -1317,7 +1573,7 @@ function App() {
       ...session,
       feedback: {
         ...session.feedback,
-        [questionNumber]: {
+        [questionKey]: {
           ...current,
           topics: updatedTopics,
         },
@@ -1347,16 +1603,16 @@ function App() {
     }
   }
 
-  function removeTopic(questionNumber: number, topicToRemove: string) {
+  function removeTopic(questionKey: QuestionKey, topicToRemove: string) {
     if (!session) return;
-    const current = session.feedback[questionNumber];
+    const current = session.feedback[questionKey];
     if (!current) return;
     const updatedTopics = current.topics.filter((topic) => topic.id !== topicToRemove);
     setSession({
       ...session,
       feedback: {
         ...session.feedback,
-        [questionNumber]: {
+        [questionKey]: {
           ...current,
           topics: updatedTopics,
         },
@@ -1387,12 +1643,12 @@ function App() {
   }
 
   function updateFeedbackForQuestion(
-    questionNumber: number,
+    questionKey: QuestionKey,
     update: (current: NonNullable<ActiveSession["feedback"][number]>) => ActiveSession["feedback"][number],
   ) {
     setSession((current) => {
       if (!current) return current;
-      const feedback = current.feedback[questionNumber] ?? {
+      const feedback = current.feedback[questionKey] ?? {
         result: null,
         cause: null,
         slipSubtype: null,
@@ -1402,27 +1658,27 @@ function App() {
         ...current,
         feedback: {
           ...current.feedback,
-          [questionNumber]: update(feedback),
+          [questionKey]: update(feedback),
         },
       };
     });
   }
 
   async function saveFeedbackQuestionCard(
-    questionNumber: number,
+    questionKey: QuestionKey,
     input: Pick<QuestionCardInput, "promptText" | "promptImageId">,
   ) {
     if (!session || session.sessionKind !== "practice") {
       throw new Error("New question cards can only be saved from practice feedback.");
     }
     if (!input.promptImageId) throw new Error("Add a photo of the question.");
-    const feedback = session.feedback[questionNumber];
+    const feedback = session.feedback[questionKey];
     if (!feedback) throw new Error("The attempt is no longer available.");
 
     // Question capture remains a session draft. Replacing its photo or text
     // therefore never mutates a persisted question card before session save.
     const attemptId = feedback.attemptId ?? globalThis.crypto.randomUUID();
-    updateFeedbackForQuestion(questionNumber, (current) => ({
+    updateFeedbackForQuestion(questionKey, (current) => ({
       ...current,
       attemptId,
       questionDraft: { ...current.questionDraft, ...input },
@@ -1430,7 +1686,7 @@ function App() {
   }
 
   async function saveSmarterApproach(
-    questionNumber: number,
+    questionKey: QuestionKey,
     input: Pick<QuestionCardInput, "solutionText" | "solutionImageId" | "solutionImageIds">,
   ) {
     if (!session || session.sessionKind !== "practice") {
@@ -1439,7 +1695,7 @@ function App() {
     if (!(input.solutionImageIds?.length || input.solutionImageId) && !input.solutionText) {
       throw new Error("Add the smarter method as text or an image.");
     }
-    updateFeedbackForQuestion(questionNumber, (current) => ({
+    updateFeedbackForQuestion(questionKey, (current) => ({
       ...current,
       smarterApproachDraft: input,
       smarterApproachSaved: true,
@@ -1448,7 +1704,7 @@ function App() {
   }
 
   async function saveSolution(
-    questionNumber: number,
+    questionKey: QuestionKey,
     input: Pick<QuestionCardInput, "solutionText" | "solutionImageId" | "solutionImageIds">,
   ) {
     if (!session || session.sessionKind !== "practice") {
@@ -1457,18 +1713,18 @@ function App() {
     if (!(input.solutionImageIds?.length || input.solutionImageId) && !input.solutionText) {
       throw new Error("Add the solution as text or an image.");
     }
-    updateFeedbackForQuestion(questionNumber, (current) => ({
+    updateFeedbackForQuestion(questionKey, (current) => ({
       ...current,
       solutionSaved: true,
       questionDraft: { ...current.questionDraft, ...input },
     }));
   }
 
-  async function saveQuestionDifficulty(questionNumber: number, difficulty: QuestionDifficulty) {
+  async function saveQuestionDifficulty(questionKey: QuestionKey, difficulty: QuestionDifficulty) {
     if (!session || session.sessionKind !== "practice") {
       throw new Error("Question difficulty can only be set during practice feedback.");
     }
-    updateFeedbackForQuestion(questionNumber, (current) => ({
+    updateFeedbackForQuestion(questionKey, (current) => ({
       ...current,
       difficulty,
       questionDraft: { ...current.questionDraft, difficulty },
@@ -1476,13 +1732,18 @@ function App() {
   }
 
   async function useQuestionCardForAttempt(
-    questionNumber: number,
+    questionKey: QuestionKey,
     card: QuestionCard,
   ) {
-    const feedback = session?.feedback[questionNumber];
+    const feedback = session?.feedback[questionKey];
     if (!session || !feedback) throw new Error("The attempt is no longer available.");
+    const selection = getFeedbackChapter(session, feedback);
+    if (!selection) throw new Error("Choose this question’s chapter first.");
+    if (card.subjectId !== selection.subjectId || card.chapterId !== selection.chapterId) {
+      throw new Error("Choose a question card from the selected chapter.");
+    }
     // Existing-card use remains a reference to an already-persisted card.
-    updateFeedbackForQuestion(questionNumber, (current) => ({
+    updateFeedbackForQuestion(questionKey, (current) => ({
       ...current,
       attemptId: current.attemptId ?? globalThis.crypto.randomUUID(),
       questionId: card.id,
@@ -1490,7 +1751,7 @@ function App() {
         new Map(
           [
             ...current.topics,
-            ...(getChapter(session.subjectId, session.chapterId)?.topics ?? [])
+            ...(getChapter(selection.subjectId, selection.chapterId)?.topics ?? [])
               .filter((topic) => card.topicIds.includes(topic.id))
               .map(({ id, name }) => ({ id, name })),
           ].map((topic) => [topic.id, topic]),
@@ -1501,7 +1762,7 @@ function App() {
   }
 
   async function saveFeedbackFactCard(
-    questionNumber: number,
+    questionKey: QuestionKey,
     input: Pick<FactCardInput, "kind" | "promptText" | "promptImageId" | "contentText" | "contentImageId" | "wrongBelief">,
   ) {
     if (!session) throw new Error("The session is no longer available.");
@@ -1510,8 +1771,10 @@ function App() {
     if (!frontPresent || !backPresent) {
       throw new Error("Add text or an image to both sides of the fact card.");
     }
-    const feedback = session.feedback[questionNumber];
+    const feedback = session.feedback[questionKey];
     if (!feedback) throw new Error("The attempt is no longer available.");
+    const selection = getFeedbackChapter(session, feedback);
+    if (!selection) throw new Error("Choose this question’s chapter first.");
     const attemptId = feedback.attemptId ?? globalThis.crypto.randomUUID();
 
     // A fact is a first-class card: persist it independently, regardless of
@@ -1519,14 +1782,14 @@ function App() {
     const card = await createFactCard(
       {
         ...input,
-        subjectId: session.subjectId,
-        chapterId: session.chapterId,
+        subjectId: selection.subjectId,
+        chapterId: selection.chapterId,
         topicIds: feedback.topics.map((topic) => topic.id),
         createdFromAttemptId: attemptId,
       },
       { userId: authUser?.id },
     );
-    updateFeedbackForQuestion(questionNumber, (current) => ({
+    updateFeedbackForQuestion(questionKey, (current) => ({
       ...current,
       attemptId,
       factDraft: undefined,
@@ -1539,23 +1802,23 @@ function App() {
     await refreshCardData();
   }
 
-  async function useFactCardForAttempt(questionNumber: number, card: FactCard) {
-    const feedback = session?.feedback[questionNumber];
+  async function useFactCardForAttempt(questionKey: QuestionKey, card: FactCard) {
+    const feedback = session?.feedback[questionKey];
     if (!session || !feedback) throw new Error("The attempt is no longer available.");
-    updateFeedbackForQuestion(questionNumber, (current) => ({
+    updateFeedbackForQuestion(questionKey, (current) => ({
       ...current,
       linkedFactIds: Array.from(new Set([...(current.linkedFactIds ?? []), card.id])),
       unlinkedFactIds: (current.unlinkedFactIds ?? []).filter((id) => id !== card.id),
     }));
   }
 
-  async function unlinkFactCardForAttempt(questionNumber: number, factId: string) {
-    const feedback = session?.feedback[questionNumber];
+  async function unlinkFactCardForAttempt(questionKey: QuestionKey, factId: string) {
+    const feedback = session?.feedback[questionKey];
     if (!session || !feedback) throw new Error("The attempt is no longer available.");
 
     // Remove only the relationship. The fact card remains in the independent
     // fact library and remains searchable.
-    updateFeedbackForQuestion(questionNumber, (current) => ({
+    updateFeedbackForQuestion(questionKey, (current) => ({
       ...current,
       linkedFactIds: (current.linkedFactIds ?? []).filter((id) => id !== factId),
       unlinkedFactIds: Array.from(new Set([...(current.unlinkedFactIds ?? []), factId])),
@@ -1565,6 +1828,11 @@ function App() {
 
   async function saveSession() {
     if (!session) return;
+    if (!authUser || session.ownerUserId !== authUser.id) {
+      setSaveError("Sign in to save this practice session.");
+      return;
+    }
+    const activeOwnerUserId = authUser.id;
     if (session.sessionKind === "practice" && isFeedbackExpired(session.feedbackDeadlineAt, Date.now())) {
       await discardExpiredPendingSession(session);
       setSession(null);
@@ -1573,21 +1841,26 @@ function App() {
     }
     const recordId = globalThis.crypto.randomUUID();
     const timestamp = new Date().toISOString();
-    const timedQuestions = Object.entries(session.questionTimesMs)
-      .map(([questionNumber, timeMs]) => ({
-        questionNumber: Number(questionNumber),
-        timeMs,
-      }))
-      .sort((left, right) => left.questionNumber - right.questionNumber);
+    const timedQuestions = getTimedQuestionKeys(session).map((questionKey) => ({
+      questionKey,
+      timeMs: session.questionTimesMs[questionKey],
+      context: getQuestionContext(session, questionKey),
+    }));
+    const getQuestionLabel = (questionKey: QuestionKey) => {
+      const context = getQuestionContext(session, questionKey);
+      return context
+        ? `${getSubject(context.subjectId)?.name ?? context.subjectId} Q${context.questionNumber}`
+        : `Question ${questionKey}`;
+    };
     const attempts: AttemptRecord[] = [];
     const attemptValidationErrors: string[] = [];
     const topicsByQuestionId = new Map<string, Set<string>>();
-    const feedbackWithCards = new Map<number, ActiveSession["feedback"][number]>();
+    const feedbackWithCards = new Map<QuestionKey, ActiveSession["feedback"][QuestionKey]>();
     const draftQuestions: QuestionCard[] = [];
     const draftFacts: FactCard[] = [];
     const draftLinks: QuestionFactLink[] = [];
-    const pendingUnlinks = timedQuestions.flatMap(({ questionNumber }) => {
-      const feedback = session.feedback[questionNumber];
+    const pendingUnlinks = timedQuestions.flatMap(({ questionKey }) => {
+      const feedback = session.feedback[questionKey];
       if (!feedback?.questionId) return [];
       return (feedback.unlinkedFactIds ?? []).map((factId) => ({
         questionId: feedback.questionId as string,
@@ -1605,17 +1878,34 @@ function App() {
 
     // Prepare all card records without writing them. They are inserted with the
     // session and attempts in one IndexedDB transaction below.
-    for (const { questionNumber } of timedQuestions) {
-      const feedback = session.feedback[questionNumber];
+    for (const { questionKey, context } of timedQuestions) {
+      if (!context) {
+        attemptValidationErrors.push(`Could not identify the subject for ${getQuestionLabel(questionKey)}.`);
+        continue;
+      }
+      const feedback = session.feedback[questionKey];
       if (!feedback) continue;
+      const selection = getFeedbackChapter(session, feedback);
+      if (
+        feedback.result !== null &&
+        feedback.result !== "wrong_question" &&
+        !selection
+      ) {
+        attemptValidationErrors.push(`${getQuestionLabel(questionKey)}: Select the chapter for this question.`);
+        continue;
+      }
       const attemptId = feedback.attemptId ?? globalThis.crypto.randomUUID();
       let questionId = feedback.questionId;
       if (!questionId && feedback.questionDraft?.promptImageId) {
+        if (!selection) {
+          attemptValidationErrors.push(`${getQuestionLabel(questionKey)}: Select a chapter before saving its question card.`);
+          continue;
+        }
         const card = buildQuestionCardRecord(
           {
             ...feedback.questionDraft,
-            subjectId: session.subjectId,
-            chapterId: session.chapterId,
+            subjectId: selection.subjectId,
+            chapterId: selection.chapterId,
             topicIds: feedback.topics.map((topic) => topic.id),
             createdFromAttemptId: attemptId,
           },
@@ -1629,7 +1919,7 @@ function App() {
         ...(questionId ? { questionId } : {}),
         attemptId,
       };
-      feedbackWithCards.set(questionNumber, nextFeedback);
+      feedbackWithCards.set(questionKey, nextFeedback);
 
       if (!questionId) continue;
       const addLink = (factId: string) => {
@@ -1647,11 +1937,15 @@ function App() {
         });
       };
       if (feedback.factDraft) {
+        if (!selection) {
+          attemptValidationErrors.push(`${getQuestionLabel(questionKey)}: Select a chapter before saving its fact card.`);
+          continue;
+        }
         const fact = buildFactCardRecord(
           {
             ...feedback.factDraft,
-            subjectId: session.subjectId,
-            chapterId: session.chapterId,
+            subjectId: selection.subjectId,
+            chapterId: selection.chapterId,
             topicIds: feedback.topics.map((topic) => topic.id),
             createdFromAttemptId: nextFeedback.attemptId,
           },
@@ -1669,8 +1963,8 @@ function App() {
         addLink(factId);
       }
     }
-    timedQuestions.forEach(({ questionNumber, timeMs }) => {
-      const feedback = feedbackWithCards.get(questionNumber) ?? session.feedback[questionNumber] ?? {
+    timedQuestions.forEach(({ questionKey, timeMs }) => {
+      const feedback = feedbackWithCards.get(questionKey) ?? session.feedback[questionKey] ?? {
         result: null,
         cause: null,
         slipSubtype: null,
@@ -1682,20 +1976,32 @@ function App() {
           cause: feedback.cause,
           slipSubtype: feedback.slipSubtype,
           topicIds: feedback.topics.map((topic) => topic.id),
-        }).map((message) => `Q${questionNumber}: ${message}`),
+        }).map((message) => `${getQuestionLabel(questionKey)}: ${message}`),
       );
       if (feedback.result !== null && feedback.result !== "right" && feedback.result !== "wrong_question") {
-        if (!feedback.questionId) attemptValidationErrors.push("Q" + questionNumber + ": Add a question photo.");
-        if (!feedback.solutionSaved) attemptValidationErrors.push("Q" + questionNumber + ": Save a text or image solution.");
-        if (!feedback.difficulty) attemptValidationErrors.push("Q" + questionNumber + ": Choose intrinsic question difficulty.");
+        if (!feedback.questionId) attemptValidationErrors.push(`${getQuestionLabel(questionKey)}: Add a question photo.`);
+        if (!feedback.solutionSaved) attemptValidationErrors.push(`${getQuestionLabel(questionKey)}: Save a text or image solution.`);
+        if (!feedback.difficulty) attemptValidationErrors.push(`${getQuestionLabel(questionKey)}: Choose intrinsic question difficulty.`);
         if (feedback.cause === "missing_fact" && !questionFactLinks.some((link) => link.questionId === feedback.questionId && !link.deletedAt) && !(feedback.linkedFactIds?.length) && !feedback.factDraft) {
-          attemptValidationErrors.push("Q" + questionNumber + ": Link or create the forgotten fact card.");
+          attemptValidationErrors.push(`${getQuestionLabel(questionKey)}: Link or create the forgotten fact card.`);
         }
       }
       if (timeMs > SMARTER_APPROACH_THRESHOLD_MS && feedback.result === "right" && feedback.smarterApproach === "found" && (!feedback.questionId || !feedback.smarterApproachSaved || !feedback.difficulty)) {
-        attemptValidationErrors.push("Q" + questionNumber + ": Complete the faster-method card and difficulty.");
+        attemptValidationErrors.push(`${getQuestionLabel(questionKey)}: Complete the faster-method card and difficulty.`);
       }
       if (feedback.result === null) return;
+      const selection = getFeedbackChapter(session, feedback);
+      if (
+        feedback.result !== "wrong_question" &&
+        (!selection || !session.selectedChapters.some(
+          (item) =>
+            item.subjectId === selection.subjectId &&
+            item.chapterId === selection.chapterId,
+        ))
+      ) {
+        attemptValidationErrors.push(`${getQuestionLabel(questionKey)}: Select a chapter from this session.`);
+        return;
+      }
       if (feedback.questionId && feedback.topics.length > 0) {
         const linkedTopics =
           topicsByQuestionId.get(feedback.questionId) ?? new Set<string>();
@@ -1707,6 +2013,12 @@ function App() {
         ...(authUser ? { ownerUserId: authUser.id } : {}),
         syncStatus: authUser ? "pending" : "local",
         sessionId: recordId,
+        ...(selection
+          ? {
+              subjectId: selection.subjectId,
+              chapterId: selection.chapterId,
+            }
+          : {}),
         ...(feedback.questionId ? { questionId: feedback.questionId } : {}),
         timeMs,
         result: feedback.result,
@@ -1781,26 +2093,61 @@ function App() {
     ).length;
     const topicCounts = new Map<
       string,
-      { topic: string; questionCount: number }
+      {
+        topic: string;
+        topicId: string;
+        subjectId: string;
+        chapterId: string;
+        questionCount: number;
+      }
     >();
-    attempts.forEach((attempt, index) => {
-      if (attempt.result === "right" || attempt.result === "wrong_question") return;
-      const feedback = session.feedback[timedQuestions[index].questionNumber];
+    timedQuestions.forEach(({ questionKey }) => {
+      const feedback = session.feedback[questionKey];
+      if (
+        !feedback ||
+        feedback.result === "right" ||
+        feedback.result === "wrong_question"
+      ) {
+        return;
+      }
+      const selection = getFeedbackChapter(session, feedback);
+      if (!selection) return;
       feedback.topics.forEach((topic) => {
-        const current = topicCounts.get(topic.id);
-        topicCounts.set(topic.id, {
+        const key = `${selection.subjectId}:${selection.chapterId}:${topic.id}`;
+        const current = topicCounts.get(key);
+        topicCounts.set(key, {
           topic: topic.name,
+          topicId: topic.id,
+          subjectId: selection.subjectId,
+          chapterId: selection.chapterId,
           questionCount: (current?.questionCount ?? 0) + 1,
         });
       });
     });
     const endedAt = session.endedAt ?? Date.now();
-    const subject = getSubject(session.subjectId);
-    const chapter = getChapter(session.subjectId, session.chapterId);
-    if (!subject || !chapter) {
-      setSaveError("The selected chapter is not present in the loaded syllabus.");
+    const selectedChapterDetails = session.selectedChapters.map((selection) => ({
+      ...selection,
+      subject: getSubject(selection.subjectId),
+      chapter: getChapter(selection.subjectId, selection.chapterId),
+    }));
+    if (selectedChapterDetails.some(({ subject, chapter }) => !subject || !chapter)) {
+      setSaveError("One or more selected chapters are not present in the loaded syllabus.");
       return;
     }
+    const subjectIds = Array.from(
+      new Set(session.selectedChapters.map(({ subjectId }) => subjectId)),
+    );
+    const subjects = subjectIds
+      .map((subjectId) => getSubject(subjectId))
+      .filter((subject) => subject !== undefined);
+    const subjectLabel = subjects.map((subject) => subject.name).join(", ");
+    const chapterLabel = selectedChapterDetails
+      .map(({ subject, chapter }) =>
+        subjectIds.length > 1
+          ? `${subject!.name} · ${chapter!.name}`
+          : chapter!.name,
+      )
+      .join(", ");
 
     // "Wrong question" attempts remain in attempt history, but are excluded
     // from valid-question counts, accuracy, and average solving time.
@@ -1818,10 +2165,14 @@ function App() {
         ? { ownerUserId: authUser.id, syncStatus: "pending" as const }
         : { syncStatus: "local" as const }),
       sessionKind: "practice",
-      subject: subject.name,
-      subjectId: subject.id,
-      chapter: chapter.name,
-      chapterId: chapter.id,
+      subject: subjectLabel,
+      ...(subjectIds.length === 1 ? { subjectId: subjectIds[0] } : {}),
+      subjectIds,
+      chapter: chapterLabel,
+      ...(session.selectedChapters.length === 1
+        ? { chapterId: session.selectedChapters[0].chapterId }
+        : {}),
+      selectedChapters: session.selectedChapters.map((selection) => ({ ...selection })),
       syllabusExam: jeeSyllabus.exam,
       startedAt: new Date(session.startedAt).toISOString(),
       endedAt: new Date(endedAt).toISOString(),
@@ -1836,9 +2187,11 @@ function App() {
         timedQuestionCount > 0
           ? Math.round(activeTimeMs / timedQuestionCount)
           : null,
-      weakTopics: Array.from(topicCounts, ([topicId, topic]) => ({
+      weakTopics: Array.from(topicCounts, ([, topic]) => ({
         topic: topic.topic,
-        topicId,
+        topicId: topic.topicId,
+        subjectId: topic.subjectId,
+        chapterId: topic.chapterId,
         questionCount: topic.questionCount,
       })),
     };
@@ -1938,7 +2291,7 @@ function App() {
           }
           record.feedbackSubmittedAt = new Date().toISOString();
           await database.sessions.update(record.id, { feedbackSubmittedAt: record.feedbackSubmittedAt });
-          await database.activeSession.delete("current");
+          await database.activeSession.delete(activeSessionId(activeOwnerUserId));
           if (editingPendingFeedbackId) await database.pendingFeedback.delete(editingPendingFeedbackId);
         },
       );
@@ -1953,6 +2306,12 @@ function App() {
           right.endedAt.localeCompare(left.endedAt),
         ),
       );
+      setAttemptRecords((current) => [
+        ...attempts,
+        ...current.filter(
+          (existing) => !attempts.some((attempt) => attempt.id === existing.id),
+        ),
+      ]);
       if (!authUser) {
         setUnassignedSessionCount((count) => count + 1);
       }
@@ -2000,6 +2359,10 @@ function App() {
     if (!recoveryCandidate || !authUser) return;
     const resumedAt = Date.now();
     let candidate = recoveryCandidate;
+    if (candidate.session.questionTrackMigrationError) {
+      setPersistenceError(candidate.session.questionTrackMigrationError);
+      return;
+    }
     const daySnapshot = candidate.session.sessionKind === "practice"
       ? await getOrCreateStudyDaySnapshot(authUser.id, new Date(candidate.session.startedAt))
       : null;
@@ -2072,7 +2435,12 @@ function App() {
   }
 
   async function pauseFeedbackForLater() {
-    if (!session || session.phase !== "feedback" || !authUser) return;
+    if (
+      !session ||
+      session.phase !== "feedback" ||
+      !authUser ||
+      session.ownerUserId !== authUser.id
+    ) return;
     try {
       const id = editingPendingFeedbackId ?? globalThis.crypto.randomUUID();
       const snapshot: PendingFeedbackRecord = {
@@ -2091,7 +2459,7 @@ function App() {
       await activeSessionWriteQueue.current;
       await database.transaction("rw", [database.pendingFeedback, database.activeSession], async () => {
         await database.pendingFeedback.put(snapshot);
-        await database.activeSession.delete("current");
+        await database.activeSession.delete(activeSessionId(authUser.id));
       });
       const items = await database.pendingFeedback.where("ownerUserId").equals(authUser.id).toArray();
       setPendingFeedback(items);
@@ -2105,14 +2473,26 @@ function App() {
   }
 
   async function resumePendingFeedback(item: PendingFeedbackRecord) {
+    if (!authUser || item.ownerUserId !== authUser.id) {
+      setPersistenceError("This pending feedback belongs to a different account.");
+      return;
+    }
+    if (item.session.questionTrackMigrationError) {
+      setPersistenceError(item.session.questionTrackMigrationError);
+      return;
+    }
     if (item.deadlineAt !== null && isFeedbackExpired(item.deadlineAt, Date.now())) {
       await discardPendingFeedback(item);
       return;
     }
     try {
       const snapshot: ActiveSessionSnapshot = {
-        id: "current",
-        session: item.session,
+        id: activeSessionId(authUser.id),
+        ownerUserId: authUser.id,
+        session: {
+          ...normalizeQuestionTracks(item.session),
+          ownerUserId: authUser.id,
+        },
         lastInteractionAt: item.lastInteractionAt,
         pendingWarning: null,
         savedAt: Date.now(),
@@ -2124,7 +2504,7 @@ function App() {
       setPendingFeedback((items) => items.filter((entry) => entry.id !== item.id));
       setEditingPendingFeedbackId(null);
       lastInteractionAtRef.current = snapshot.lastInteractionAt;
-      setSession(item.session);
+      setSession(snapshot.session);
       setActiveTab("practice");
     } catch (error) {
       setPersistenceError(error instanceof Error ? error.message : "Could not reopen pending feedback.");
@@ -2209,7 +2589,7 @@ function App() {
   }
 
   if (!session && activeTab === "pending-feedback") {
-    return <TabScreenTransition screenKey={activeTab}><PendingFeedbackScreen items={pendingFeedback} onBack={() => setActiveTab("practice")} onResume={(item) => void resumePendingFeedback(item)} onDiscard={(item) => void discardPendingFeedback(item)} /></TabScreenTransition>;
+    return <TabScreenTransition screenKey={activeTab}><PendingFeedbackScreen items={visiblePendingFeedback} onBack={() => setActiveTab("practice")} onResume={(item) => void resumePendingFeedback(item)} onDiscard={(item) => void discardPendingFeedback(item)} /></TabScreenTransition>;
   }
 
   if (!session && activeTab === "sync") {
@@ -2370,6 +2750,7 @@ function App() {
         record={session.record}
         feedback={session.feedback}
         questionTimesMs={session.questionTimesMs}
+        questionOrder={session.questionOrder}
         questionCards={questionCards}
         questionFactLinks={questionFactLinks}
         syncStatus={syncStatus}
@@ -2392,6 +2773,7 @@ function App() {
         saveError={saveError}
         isSaving={isSavingSession}
         onSetQuestionResult={setQuestionResult}
+        onSetQuestionChapter={setQuestionChapter}
         onSetCause={setQuestionCause}
         onSetSlipSubtype={setQuestionSlipSubtype}
         onSetSmarterApproach={setSmarterApproach}
@@ -2426,6 +2808,7 @@ function App() {
           warning={pendingWarning}
           persistenceError={persistenceError}
           onEnd={() => endSession()}
+          onSelectSubject={selectSessionSubject}
           onToggleStopwatch={toggleStopwatch}
           onSkipQuestion={skipNextQuestion}
           onUpdateQuestionNumber={updateQuestionNumberText}
@@ -2435,7 +2818,9 @@ function App() {
     );
   }
 
-  const syllabusChapters = jeeSyllabus.subjects.flatMap((subject) => subject.chapters);
+  const syllabusChapters = jeeSyllabus.subjects.flatMap((subject) =>
+    subject.chapters.map((chapter) => ({ ...chapter, subjectId: subject.id })),
+  );
   const dayOffDates = new Set(
     studyDaySnapshots
       .filter((snapshot) => snapshot.schedule.off)
@@ -2453,7 +2838,7 @@ function App() {
       <section className="setup-card measure-home-card" aria-labelledby="app-title">
         <section className="measure-utility-bar" aria-label="Account, backup and today's study schedule">
           <div className="measure-utility-topline">
-            {pendingFeedback.length > 0 && <button type="button" className="measure-utility-sync" onClick={() => setActiveTab("pending-feedback")}><span className="measure-sync-indicator is-pending" aria-hidden="true" /><span>{pendingFeedback.length} feedback pending</span><span aria-hidden="true">↗</span></button>}
+            {visiblePendingFeedback.length > 0 && <button type="button" className="measure-utility-sync" onClick={() => setActiveTab("pending-feedback")}><span className="measure-sync-indicator is-pending" aria-hidden="true" /><span>{visiblePendingFeedback.length} feedback pending</span><span aria-hidden="true">↗</span></button>}
             <button type="button" className="measure-utility-sync" onClick={() => setActiveTab("sync")}>
               <span className={`measure-sync-indicator is-${syncStatus}`} aria-hidden="true" />
               <span>{!authUser ? "Local only" : syncStatus === "syncing" ? "Syncing" : syncStatus === "error" ? "Sync issue" : pendingPhotoCount > 0 ? `${pendingPhotoCount} pending` : syncStatus === "synced" ? "Backed up" : "Backup status"}</span>
@@ -2473,6 +2858,7 @@ function App() {
 
         <StatSection
           sessions={savedSessions}
+          attempts={attemptRecords}
           chapters={syllabusChapters}
           chapterThresholds={chapterThresholds}
           dayOffDates={dayOffDates}
@@ -2488,30 +2874,74 @@ function App() {
           <div>
             <p className="measure-overline">READY WHEN YOU ARE</p>
             <h2 id="measure-create-title">Start a new<br />practice session</h2>
-            <p>Choose a subject, chapter and time. Pick up where your next study interval allows.</p>
+            <p>Choose one or more chapters and time. Pick up where your next study interval allows.</p>
           </div>
           <form className="setup-form" onSubmit={startSession}>
             {studyIntervalError && <p className="database-error" role="alert">{studyIntervalError}</p>}
             <SearchSelect
-              label="Subject"
-              value={setup.subjectId}
-              options={jeeSyllabus.subjects.map((subject) => ({ id: subject.id, label: subject.name }))}
-              placeholder="Search subjects"
-              emptyMessage="No subjects match."
-              onChange={(subjectId) => setSetup((current) => ({
-                ...current, subjectId: subjectId as SyllabusSubjectId, chapterId: "",
-              }))}
-            />
-            <SearchSelect
-              label="Chapter"
-              value={setup.chapterId}
-              options={setupSubject?.chapters.map((chapter) => ({
-                id: chapter.id, label: chapter.name, detail: `Unit ${chapter.unit}`,
-              })) ?? []}
-              placeholder="Search chapters"
+              label="Add chapters"
+              value=""
+              showAllOnFocus
+              options={availableChapterOptions
+                .filter((option) => !setup.selectedChapters.some(
+                  (selection) =>
+                    selection.subjectId === option.subjectId &&
+                    selection.chapterId === option.chapterId,
+                ))
+                .map((option) => ({
+                  id: option.key,
+                  label: option.name,
+                  detail: option.detail,
+                }))}
+              placeholder="Search by chapter or subject"
               emptyMessage="No chapters match. Try another search."
-              onChange={(chapterId) => updateSetup("chapterId", chapterId)}
+              onChange={(key) => {
+                const option = availableChapterOptions.find(
+                  (candidate) => candidate.key === key,
+                );
+                if (!option) return;
+                setSetup((current) => ({
+                  ...current,
+                  selectedChapters: [
+                    ...current.selectedChapters,
+                    {
+                      subjectId: option.subjectId,
+                      chapterId: option.chapterId,
+                    },
+                  ],
+                }));
+              }}
             />
+            {setup.selectedChapters.length > 0 && (
+              <ul className="selected-chapters" aria-label="Selected chapters">
+                {setup.selectedChapters.map((selection) => {
+                  const subject = getSubject(selection.subjectId);
+                  const chapter = getChapter(selection.subjectId, selection.chapterId);
+                  return (
+                    <li key={`${selection.subjectId}:${selection.chapterId}`}>
+                      <span>
+                        <strong>{chapter?.name ?? selection.chapterId}</strong>
+                        <small>{subject?.name ?? selection.subjectId}</small>
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${chapter?.name ?? selection.chapterId}`}
+                        onClick={() => setSetup((current) => ({
+                          ...current,
+                          selectedChapters: current.selectedChapters.filter(
+                            (item) =>
+                              item.subjectId !== selection.subjectId ||
+                              item.chapterId !== selection.chapterId,
+                          ),
+                        }))}
+                      >
+                        ×
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
             <fieldset className="duration-field">
               <legend>Duration</legend>
               <div className="duration-options">
@@ -2541,7 +2971,7 @@ function App() {
             </label>
             <button
               className="start-button" type="submit"
-              disabled={!setup.chapterId || setup.startingQuestion < 1 || isStartingSession}
+              disabled={setup.selectedChapters.length === 0 || setup.startingQuestion < 1 || isStartingSession}
             >
               {isStartingSession ? "Checking schedule…" : "Start session"}
               <span aria-hidden="true">→</span>
@@ -2611,8 +3041,8 @@ function App() {
                 return (
                   <li className="measure-history-row" key={record.id}>
                     <div className="measure-history-subject">
-                      <strong>{record.subject}</strong>
-                      <span className="measure-history-chapter">{record.chapter}</span>
+                      <strong title={record.subject}>{record.subject}</strong>
+                      <span className="measure-history-chapter" title={record.chapter}>{record.chapter}</span>
                       <span className="measure-history-planned">{record.plannedDurationMinutes} min planned</span>
                     </div>
                     <div className="measure-history-usage">

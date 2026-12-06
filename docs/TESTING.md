@@ -5,8 +5,8 @@ Run the automated checks first: `npm test` and `npm run build`. The GitHub Actio
 ## 1. Account and local session
 
 1. Confirm the app requires Google sign-in. Sign in, refresh, and confirm the Supabase session is restored. Sign out and confirm the app returns to the sign-in screen.
-2. Start a practice session with a subject, chapter, duration, and starting question number. Confirm topic selection is not part of session setup.
-3. Start/stop question timers, skip a question, refresh during an active session, and resume it. Confirm the question number and elapsed times survive reload.
+2. Start a practice session by selecting one or more chapters (including chapters from different subjects), duration, and starting question number. Confirm topic selection is not part of session setup and each selected chapter is shown with its subject.
+3. In a multi-subject session, time Q1 on one subject, switch tabs, and time Q1 on another. Confirm switching pauses the first timer, each subject keeps its own question number and elapsed time, and returning to a subject restores its saved question. Refresh during an active session and confirm the separate tracks survive reload.
 4. Let the global session timer reach zero. Confirm the session ends at its exact end timestamp and moves directly to feedback without overtime.
 5. Leave an inactivity warning unanswered. Confirm it remains a warning and does not automatically terminate the session.
 
@@ -29,6 +29,13 @@ Also verify:
 - A forgotten fact/formula cannot be bypassed; feedback cannot complete until a fact card is linked or created.
 - Only one primary cause is stored. A slip subtype is optional detail, not another primary cause.
 
+For a session with multiple selected chapters, verify:
+
+- Every non-"Wrong question" attempt requires a chapter from the session's selected chapters in the feedback flow.
+- Selecting a chapter keeps topic and card attribution within that chapter; a question cannot be reassigned to an unselected chapter.
+- "Wrong question" can complete without chapter attribution.
+- Back navigation preserves the selected chapter and the rest of the feedback.
+
 ## 3. Fact cards
 
 1. Create a fact card with text-only front and image-only back.
@@ -43,30 +50,44 @@ Also verify:
 2. Confirm question-card and linked/created fact-card counts are correct.
 3. Confirm **View question details** is collapsed by default and expands to show each question's result, time, cause, topics, intrinsic difficulty, and linked fact count where applicable.
 4. Confirm Wrong question is included in total timed questions but excluded from accuracy and weakness signals.
+5. In a multi-chapter session, confirm each selected subject/chapter is listed with its own coverage threshold and attempts count toward the chapter actually selected during feedback.
 
-## 5. Local persistence, cloud sync, and images
+## 5. Home dashboard metrics
+
+1. Confirm accuracy and average time use the last seven days, with more recent sessions weighted more heavily; confirm the low-data state appears below 15 attempts/questions.
+2. Confirm chapter coverage counts chapters that meet their configured right/wrong attempt threshold (90 by default), excluding "Couldn't solve" and "Wrong question."
+3. Confirm subject target rows compare today's committed attempts with each subject's previous-working-day count, and a configured day off pauses the practice streak.
+4. Confirm "Wrong question" is excluded from questions practiced and from subject target counts.
+
+## 6. Local persistence, cloud sync, and images
 
 1. In browser developer tools, inspect the IndexedDB `jee-practice` database. Confirm sessions, attempts, question cards, fact cards, links, image metadata, and image blobs persist after reload.
 2. Confirm each signed-in user's session/card/link/image metadata records are associated with the authenticated Supabase user ID.
-3. Apply these new Supabase migrations in timestamp order after the existing migrations:
+3. Apply all Supabase migrations in timestamp order, including:
    - `20261123120000_wrong_question_attempts.sql`
    - `20261123130000_question_difficulty.sql`
    - `20261123140000_question_solution_image_list.sql`
    - `20261123150000_fact_card_text_or_image.sql`
+   - `20261125120000_weekly_study_schedules.sql`
+   - `20261125130000_feedback_grace_period.sql`
+   - `20261125140000_chapter_thresholds.sql`
+   - `20261126100000_multi_chapter_attempt_attribution.sql`
 4. Confirm Google Drive API is enabled in the Google Cloud project and the OAuth web client has `http://localhost:5173` and the production app origin under Authorized JavaScript origins. `.env.local` must contain `VITE_GOOGLE_CLIENT_ID` using that web client ID. Do not put the client secret in frontend environment variables.
 5. Select a photo. If Drive access has not been granted, use **Connect Google Drive** / **Reconnect Google Drive**, grant the `drive.file` permission, and confirm the image status changes to Uploaded.
 6. Confirm image metadata syncs to Supabase after upload and contains the Drive remote ID. Confirm the card's image reference survives reload.
 7. Test with multiple solution images. Confirm their order is preserved after reload and cloud sync.
 8. Test offline: create feedback and cards while offline, then reconnect. Confirm local records remain intact and sync without duplicates.
 9. Sign in on another device/browser and confirm cards, fact links, and images can be retrieved. Do not treat a card record syncing as proof that its image bytes and Drive metadata also synced.
+10. Sync a multi-chapter session and confirm selected subject/chapter pairs and each attempt's subject/chapter attribution round-trip without changing legacy single-chapter sessions.
+11. Apply `20261126100000_multi_chapter_attempt_attribution.sql` before deploying the client version that syncs multi-chapter sessions.
 
-## 6. Session commit integrity
+## 7. Session commit integrity
 
 1. Attempt to save a session with a timed question missing its result, cause, question card, solution, difficulty, required topic, or forgotten-fact link. Confirm the session is not committed.
 2. After all required feedback is complete, save the session and confirm exactly one attempt record exists per timed question.
 3. Repeat sync and confirm no duplicate sessions, attempts, cards, links, or image metadata are created.
 
-## 7. Feedback navigation and independent fact links (regression checks)
+## 8. Feedback navigation and independent fact links (regression checks)
 
 1. Start a normal practice session with at least two timed questions. For a right-but-slow question, choose **Yes, save my approach**.
 2. Upload a question photo and enter a question label. Continue to the solution/approach step, upload a solution photo and enter solution text.

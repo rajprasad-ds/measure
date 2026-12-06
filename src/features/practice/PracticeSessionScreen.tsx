@@ -1,5 +1,6 @@
 import { formatStopwatch, TimerDigits } from "./TimerDisplay";
 import type { ActiveSession, InactivityWarning } from "./types";
+import { getSubject } from "../../syllabus";
 
 type Props = {
   session: ActiveSession;
@@ -9,6 +10,7 @@ type Props = {
   warning: InactivityWarning | null;
   persistenceError: string | null;
   onEnd: () => void;
+  onSelectSubject: (subjectId: ActiveSession["activeSubjectId"]) => void;
   onToggleStopwatch: () => void;
   onSkipQuestion: () => void;
   onUpdateQuestionNumber: (value: string) => void;
@@ -24,12 +26,16 @@ export default function PracticeSessionScreen({
   warning,
   persistenceError,
   onEnd,
+  onSelectSubject,
   onToggleStopwatch,
   onSkipQuestion,
   onUpdateQuestionNumber,
   onCommitQuestionNumber,
   onConfirmStillHere,
 }: Props) {
+  const subjectIds = Array.from(
+    new Set(session.selectedChapters.map((selection) => selection.subjectId)),
+  );
   return (
     <main className="session-shell">
       {persistenceError && (
@@ -38,6 +44,29 @@ export default function PracticeSessionScreen({
         </p>
       )}
       <section className="session-view" aria-label="Practice session controls">
+        {subjectIds.length > 1 && (
+          <div className="practice-subject-switcher">
+            <div className="practice-subject-tabs" role="group" aria-label="Practice subject">
+              {subjectIds.map((subjectId) => (
+                <button
+                  className={
+                    session.activeSubjectId === subjectId
+                      ? "practice-subject-tab is-active"
+                      : "practice-subject-tab"
+                  }
+                  key={subjectId}
+                  type="button"
+                  aria-pressed={session.activeSubjectId === subjectId}
+                  onClick={() => onSelectSubject(subjectId)}
+                >
+                  {getSubject(subjectId)?.name ?? subjectId}
+                </button>
+              ))}
+            </div>
+            <p>Switching subjects pauses the current question timer.</p>
+          </div>
+        )}
+
         <header className="session-header">
           <p className="global-timer-label">SESSION TIME LEFT</p>
           <p

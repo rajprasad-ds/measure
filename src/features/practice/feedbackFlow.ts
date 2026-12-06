@@ -4,6 +4,7 @@ import type { QuestionFeedback, QuestionResult } from "./types";
 export const SMARTER_APPROACH_THRESHOLD_MS = 60 * 1_000;
 
 export type FeedbackStep =
+  | "chapter"
   | "result"
   | "reflection"
   | "question"
@@ -25,8 +26,16 @@ export function getInitialFeedbackStep(
   slowRight: boolean,
   sessionKind: "practice" | "question_revision",
   linkedFactCount = 0,
+  requiresChapter = false,
 ): FeedbackStep {
   if (!feedback?.result) return "result";
+  if (
+    requiresChapter &&
+    feedback.result !== "wrong_question" &&
+    (!feedback.subjectId || !feedback.chapterId)
+  ) {
+    return "chapter";
+  }
 
   if (slowRight) {
     if (!feedback.smarterApproach) return "reflection";
@@ -56,6 +65,17 @@ export function getStepAfterResult(
   slowRight: boolean,
   _hasQuestion: boolean,
   _sessionKind: "practice" | "question_revision",
+  requiresChapter = false,
+): FeedbackStep {
+  if (result !== "wrong_question" && requiresChapter) return "chapter";
+  if (result === "right") return slowRight ? "reflection" : "complete";
+  if (result === "wrong_question") return "complete";
+  return "cause";
+}
+
+export function getStepAfterChapter(
+  result: QuestionResult,
+  slowRight: boolean,
 ): FeedbackStep {
   if (result === "right") return slowRight ? "reflection" : "complete";
   if (result === "wrong_question") return "complete";
@@ -75,8 +95,16 @@ export function canCompleteQuestionFeedback(
   timeMs: number,
   sessionKind: "practice" | "question_revision" = "practice",
   linkedFactCount = 0,
+  requiresChapter = false,
 ) {
   if (!feedback?.result || validationMessages.length > 0) return false;
+  if (
+    requiresChapter &&
+    feedback.result !== "wrong_question" &&
+    (!feedback.subjectId || !feedback.chapterId)
+  ) {
+    return false;
+  }
   if (feedback.result !== "right" && feedback.result !== "wrong_question" && !feedback.questionId && !feedback.questionDraft?.promptImageId) return false;
   if (sessionKind === "practice" && feedback.result !== "right" && feedback.result !== "wrong_question") {
     if (!feedback.cause || !feedback.solutionSaved || !feedback.difficulty) return false;

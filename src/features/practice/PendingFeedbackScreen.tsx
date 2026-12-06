@@ -31,8 +31,14 @@ export default function PendingFeedbackScreen({ items, onBack, onResume, onDisca
           <div className="pending-feedback-list">
             {ordered.map((item) => {
               const session = item.session;
-              const subject = getSubject(session.subjectId);
-              const chapter = getChapter(session.subjectId, session.chapterId);
+              const subjects = Array.from(new Set(
+                session.selectedChapters.map((selection) => selection.subjectId),
+              )).map((subjectId) => getSubject(subjectId)?.name ?? subjectId);
+              const chapters = session.selectedChapters.map((selection) => {
+                const subject = getSubject(selection.subjectId);
+                const chapter = getChapter(selection.subjectId, selection.chapterId);
+                return `${subjects.length > 1 && subject ? `${subject.name} · ` : ""}${chapter?.name ?? selection.chapterId}`;
+              });
               const total = Object.keys(session.questionTimesMs).length;
               const completed = Object.values(session.feedback).filter((feedback) => feedback.result !== null).length;
               const remaining = item.deadlineAt === null ? "No deadline" : `Due ${new Date(item.deadlineAt).toLocaleString()}`;
@@ -40,18 +46,30 @@ export default function PendingFeedbackScreen({ items, onBack, onResume, onDisca
                 <article className="pending-feedback-card" key={item.id}>
                   <div className="pending-feedback-card-heading">
                     <div>
-                      <span className="eyebrow">{subject?.name ?? session.subjectId} · {new Date(session.startedAt).toLocaleDateString()}</span>
-                      <h2>{chapter?.name ?? session.chapterId}</h2>
+                      <span className="eyebrow">{subjects.join(", ")} · {new Date(session.startedAt).toLocaleDateString()}</span>
+                      <h2>{chapters.join(", ")}</h2>
                     </div>
                     <span className="pending-feedback-duration">{formatStopwatch(Object.values(session.questionTimesMs).reduce((sum, value) => sum + value, 0))}</span>
                   </div>
                   <p>{completed} of {total} questions have a result recorded</p>
+                  {session.questionTrackMigrationError && (
+                    <p className="database-error" role="alert">
+                      {session.questionTrackMigrationError}
+                    </p>
+                  )}
                   <div className="pending-feedback-progress" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={completed}>
                     <span style={{ width: `${total ? (completed / total) * 100 : 0}%` }} />
                   </div>
                   <p className="pending-feedback-deadline">{remaining}</p>
                   <div className="pending-feedback-actions">
-                    <button type="button" className="pending-feedback-continue" onClick={() => onResume(item)}>Continue review</button>
+                    <button
+                      type="button"
+                      className="pending-feedback-continue"
+                      onClick={() => onResume(item)}
+                      disabled={Boolean(session.questionTrackMigrationError)}
+                    >
+                      Continue review
+                    </button>
                     <button type="button" className="pending-feedback-discard" onClick={() => onDiscard(item)}>Discard</button>
                   </div>
                 </article>

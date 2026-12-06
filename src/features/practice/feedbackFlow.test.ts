@@ -3,6 +3,7 @@ import {
   canCompleteQuestionFeedback,
   getInitialFeedbackStep,
   getStepAfterCause,
+  getStepAfterChapter,
   getStepAfterResult,
   isSlowRightAttempt,
   SMARTER_APPROACH_THRESHOLD_MS,
@@ -23,6 +24,47 @@ describe("slow-right feedback flow", () => {
     expect(getInitialFeedbackStep({ ...right, smarterApproach: "found", questionId: "q-1" }, true, "practice")).toBe("approach");
     expect(getInitialFeedbackStep({ ...right, smarterApproach: "found", questionId: "q-1", smarterApproachSaved: true }, true, "practice")).toBe("difficulty");
     expect(getInitialFeedbackStep({ ...right, smarterApproach: "found", questionId: "q-1", smarterApproachSaved: true, difficulty: "medium" }, true, "practice")).toBe("topics");
+  });
+
+  describe("multi-chapter feedback flow", () => {
+    it("requires a chapter before the outcome-specific feedback steps", () => {
+      expect(getStepAfterResult("wrong", false, false, "practice", true)).toBe("chapter");
+      expect(getStepAfterResult("right", false, false, "practice", true)).toBe("chapter");
+      expect(getStepAfterResult("wrong_question", false, false, "practice", true)).toBe("complete");
+      expect(getStepAfterChapter("wrong", false)).toBe("cause");
+      expect(getStepAfterChapter("right", true)).toBe("reflection");
+
+      const wrong: QuestionFeedback = {
+        result: "wrong",
+        cause: null,
+        slipSubtype: null,
+        topics: [],
+      };
+      expect(getInitialFeedbackStep(wrong, false, "practice", 0, true)).toBe("chapter");
+      expect(canCompleteQuestionFeedback(wrong, [], 30_000, "practice", 0, true)).toBe(false);
+
+      const assigned = { ...wrong, subjectId: "maths" as const, chapterId: "maths-c01" };
+      expect(getInitialFeedbackStep(assigned, false, "practice", 0, true)).toBe("cause");
+      expect(canCompleteQuestionFeedback(assigned, [], 30_000, "practice", 0, true)).toBe(false);
+      expect(canCompleteQuestionFeedback(right, [], 30_000, "practice", 0, true)).toBe(false);
+      expect(canCompleteQuestionFeedback(
+        { ...right, subjectId: "maths", chapterId: "maths-c01" },
+        [],
+        30_000,
+        "practice",
+        0,
+        true,
+      )).toBe(true);
+
+      const invalidQuestion: QuestionFeedback = {
+        result: "wrong_question",
+        cause: null,
+        slipSubtype: null,
+        topics: [],
+      };
+      expect(getInitialFeedbackStep(invalidQuestion, false, "practice", 0, true)).toBe("complete");
+      expect(canCompleteQuestionFeedback(invalidQuestion, [], 30_000, "practice", 0, true)).toBe(true);
+    });
   });
 
   it("routes failed answers through cause, question, solution, and topics", () => {

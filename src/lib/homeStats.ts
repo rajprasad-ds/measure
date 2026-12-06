@@ -1,4 +1,4 @@
-import type { SessionRecord } from "../database";
+import type { AttemptRecord, SessionRecord } from "../database";
 import type { SyllabusChapter } from "../syllabus";
 
 export const HALF_LIFE_DAYS = 3;
@@ -38,6 +38,29 @@ export interface StreakResult {
   count: number;
   paused: boolean;
   metToday: boolean;
+}
+
+type CoverageChapter = Pick<SyllabusChapter, "id"> & { subjectId?: string };
+
+function chapterKey(subjectId: string | undefined, chapterId: string): string {
+  return subjectId ? `${subjectId}:${chapterId}` : chapterId;
+}
+
+function findChapterKey(
+  chapters: CoverageChapter[],
+  chapterId: string,
+  subjectId?: string,
+): string | undefined {
+  if (subjectId) {
+    const exact = chapters.find(
+      (chapter) => chapter.id === chapterId && chapter.subjectId === subjectId,
+    );
+    if (exact) return chapterKey(exact.subjectId, exact.id);
+  }
+  const matches = chapters.filter((chapter) => chapter.id === chapterId);
+  return matches.length === 1
+    ? chapterKey(matches[0].subjectId, matches[0].id)
+    : undefined;
 }
 
 export function getLocalDateKey(date: Date): string {
@@ -171,19 +194,49 @@ export function getRecentAvgTimePerQuestion(
  */
 export function getSyllabusCoverage(
   sessions: SessionRecord[],
-  chapters: SyllabusChapter[],
+  chapters: CoverageChapter[],
   thresholds: Record<string, number>,
+  attempts: AttemptRecord[] = [],
 ): SyllabusCoverageResult {
   const chapterAttempts = new Map<string, number>();
-  for (const chapter of chapters) chapterAttempts.set(chapter.id, 0);
+  for (const chapter of chapters) {
+    chapterAttempts.set(chapterKey(chapter.subjectId, chapter.id), 0);
+  }
+  const attemptsBySession = new Map<string, AttemptRecord[]>();
+  for (const attempt of attempts) {
+    const records = attemptsBySession.get(attempt.sessionId) ?? [];
+    records.push(attempt);
+    attemptsBySession.set(attempt.sessionId, records);
+  }
 
   for (const session of sessions) {
-    if (!session.chapterId) continue;
-    const attempts = Math.max(0, session.rightCount) + Math.max(0, session.wrongCount);
-    chapterAttempts.set(
-      session.chapterId,
-      (chapterAttempts.get(session.chapterId) ?? 0) + attempts,
+    const sessionAttempts = attemptsBySession.get(session.id) ?? [];
+    if (sessionAttempts.length > 0) {
+      for (const attempt of sessionAttempts) {
+        if (attempt.result !== "right" && attempt.result !== "wrong") continue;
+        const key = attempt.chapterId
+          ? findChapterKey(chapters, attempt.chapterId, attempt.subjectId ?? session.subjectId)
+          : undefined;
+        if (key) chapterAttempts.set(key, (chapterAttempts.get(key) ?? 0) + 1);
+      }
+      continue;
+    }
+
+    const legacyChapter =
+      session.selectedChapters?.length === 1
+        ? session.selectedChapters[0]
+        : session.chapterId
+          ? { subjectId: session.subjectId, chapterId: session.chapterId }
+          : undefined;
+    if (!legacyChapter) continue;
+    const key = findChapterKey(
+      chapters,
+      legacyChapter.chapterId,
+      legacyChapter.subjectId,
     );
+    if (!key) continue;
+    const count = Math.max(0, session.rightCount) + Math.max(0, session.wrongCount);
+    chapterAttempts.set(key, (chapterAttempts.get(key) ?? 0) + count);
   }
 
   let touched = 0;
@@ -192,7 +245,8 @@ export function getSyllabusCoverage(
     const threshold = Number.isFinite(configuredThreshold) && configuredThreshold > 0
       ? configuredThreshold
       : 90;
-    if ((chapterAttempts.get(chapter.id) ?? 0) >= threshold) touched += 1;
+    const key = chapterKey(chapter.subjectId, chapter.id);
+    if ((chapterAttempts.get(key) ?? 0) >= threshold) touched += 1;
   }
 
   const total = chapters.length;
@@ -205,17 +259,43 @@ export function getSyllabusCoverage(
 
 type SubjectDayCounts = Map<string, Map<string, number>>;
 
-function collectSubjectDayCounts(sessions: SessionRecord[]): SubjectDayCounts {
+function collectSubjectDayCounts(
+  sessions: SessionRecord[],
+  attempts: AttemptRecord[],
+): SubjectDayCounts {
   const counts: SubjectDayCounts = new Map();
+  const attemptsBySession = new Map<string, AttemptRecord[]>();
+  for (const attempt of attempts) {
+    const records = attemptsBySession.get(attempt.sessionId) ?? [];
+    records.push(attempt);
+    attemptsBySession.set(attempt.sessionId, records);
+  }
   for (const session of sessions) {
-    if (!isPracticeSession(session) || !session.subjectId) continue;
+    if (!isPracticeSession(session)) continue;
     const endedAt = Date.parse(session.endedAt);
     if (!Number.isFinite(endedAt)) continue;
     const dateKey = getLocalDateKey(new Date(endedAt));
+    const sessionAttempts = attemptsBySession.get(session.id) ?? [];
+    if (sessionAttempts.length > 0) {
+      for (const attempt of sessionAttempts) {
+        if (attempt.result === "wrong_question") continue;
+        const subjectId = attempt.subjectId ?? session.subjectId;
+        if (!subjectId) continue;
+        if (!counts.has(subjectId)) counts.set(subjectId, new Map());
+        const days = counts.get(subjectId)!;
+        days.set(dateKey, (days.get(dateKey) ?? 0) + 1);
+      }
+      continue;
+    }
+
+    const subjectIds = session.subjectIds ??
+      (session.subjectId ? [session.subjectId] : []);
+    if (subjectIds.length !== 1) continue;
     const count = Math.max(0, session.timedQuestionCount ?? 0);
     if (count === 0) continue;
-    if (!counts.has(session.subjectId)) counts.set(session.subjectId, new Map());
-    const days = counts.get(session.subjectId)!;
+    const subjectId = subjectIds[0];
+    if (!counts.has(subjectId)) counts.set(subjectId, new Map());
+    const days = counts.get(subjectId)!;
     days.set(dateKey, (days.get(dateKey) ?? 0) + count);
   }
   return counts;
@@ -230,6 +310,7 @@ export function getSubjectTargets(
   now: number,
   subjectIdToName: Record<string, string>,
   dayOffDates: Set<string> = new Set<string>(),
+  attempts: AttemptRecord[] = [],
 ): SubjectTarget[] {
   const todayKey = getLocalDateKey(new Date(now));
   const previousDayKey = previousWorkingDay(todayKey, dayOffDates);
@@ -238,6 +319,7 @@ export function getSubjectTargets(
       const endedAt = Date.parse(session.endedAt);
       return Number.isFinite(endedAt) && endedAt <= now;
     }),
+    attempts,
   );
 
   const targets = Object.entries(subjectIdToName).map(([subjectId, subjectName]) => {
@@ -303,6 +385,7 @@ export function getStreak(
   subjectIdToName: Record<string, string>,
   dayOffDates: Set<string>,
   now: number,
+  attempts: AttemptRecord[] = [],
 ): StreakResult {
   const todayKey = getLocalDateKey(new Date(now));
   const paused = dayOffDates.has(todayKey);
@@ -311,6 +394,7 @@ export function getStreak(
       const endedAt = Date.parse(session.endedAt);
       return Number.isFinite(endedAt) && endedAt <= now;
     }),
+    attempts,
   );
 
   const allDates = [...counts.values()].flatMap((days) => [...days.keys()]);

@@ -1,28 +1,18 @@
-# Slice 02 — Home dashboard refinement
+# Slice 02 — Home dashboard
 
-## Context Load List
-- `docs/SPEC.md`
-- `docs/ARCH.md` (data and study-day snapshot invariants)
-- `docs/ui/TOKENS_AND_TASTE.md`
-- `docs/ui/COMPONENTS.md`
-- `docs/ui/FLOWS_AND_LAYOUT.md`
-- `docs/DECISIONS.md`
-- Visual authority: `docs/design/mockup-v4.html`
+The current Home dashboard is intentional; this page records the shipped structure and metric semantics rather than an aspirational mockup.
 
-## Scope
-- Integrate sync, signed-in email/sign-out and today's study interval into one compact utility bar.
-- Keep Create Session the dominant Home action; move full account management out of the central Home flow.
-- Fix bottom navigation so it is viewport-fixed at initial load and while scrolling; place it outside transformed page containers.
-- Rebuild metric hierarchy: four consistent rounded tiles around larger central progress figures.
-- Use neutral borders by default; derive red/green only from valid metric deltas.
-- Format average time as readable duration (`3.7s`, `1m 03s`).
-- Remove syllabus coverage until a chapter-completion formula is agreed.
-- Keep the history area scrollable, inset and visually refined.
+## Current structure
+- Compact utility area for pending feedback, sync, account, and today's Study Interval.
+- Practice overview with subject target rows/rings, recent accuracy and average time, chapter coverage, and practice streak.
+- Primary Create Session card with multi-chapter selection across subjects, duration, and starting question.
+- Today's session history and viewport-fixed primary navigation.
 
-## Non-goals
-- Do not invent syllabus completion criteria.
-- Do not change study interval snapshot behaviour.
-- Do not add fake metric deltas or sample values.
+## Metric definitions
+- Accuracy and average time use the last seven days with recent sessions weighted more heavily.
+- Chapter coverage counts chapters meeting their configured right/wrong attempt threshold (90 by default); "Couldn't solve" and "Wrong question" do not count.
+- Daily subject targets compare today's committed attempts with each subject's previous-working-day count; configured days off pause the practice streak.
+- No comparison deltas or sample values are fabricated.
 
 ## Likely files
 - `src/App.tsx` or extracted Home dashboard component
@@ -37,4 +27,4 @@
 - Verify at 375px, 768px and 1280px in a browser.
 - Verify nav at initial scroll position and after long Home scrolling.
 - Verify signed-in email and real sign-out action.
-- No syllabus coverage percentage appears.
+- Coverage is based on attempt-level chapter attribution, including multi-chapter sessions; "Couldn't solve" and "Wrong question" are excluded from the threshold.
