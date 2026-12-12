@@ -1122,8 +1122,8 @@ function App() {
     }
   }
 
-  async function connectGoogleDrive() {
-    if (!authUser || driveConnectionStatus === "connecting") return;
+  async function connectGoogleDrive(): Promise<boolean> {
+    if (!authUser || driveConnectionStatus === "connecting") return false;
     setDriveConnectionStatus("connecting");
     setDriveConnectionError(null);
     setSyncStatus("syncing");
@@ -1133,12 +1133,14 @@ function App() {
       setDriveConnectionStatus("connected");
       await retryFailedUploads(authUser.id);
       await performSync(authUser);
+      return true;
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not connect Google Drive.";
       setDriveConnectionStatus("error");
       setDriveConnectionError(message);
       setSyncStatus("error");
       setSyncError(message);
+      return false;
     }
   }
 
@@ -2679,6 +2681,7 @@ function App() {
           intervals={revisionIntervals}
           remainingStudyMinutes={getRemainingScheduledMinutes(revisionIntervals, now)}
           onNavigate={navigate}
+          onConnectDrive={() => connectGoogleDrive()}
           onCommitted={async () => {
             await refreshCardData();
             const records = await database.sessions

@@ -18,7 +18,7 @@ import { supabase } from "./supabase";
 import { syncStudySchedule } from "./features/study-interval/studyIntervalRepository";
 import { getChapter, getSubject } from "./syllabus";
 
-const LOCAL_CLOUD_CACHE_LIMIT = 50;
+const CLOUD_SESSION_PAGE_SIZE = 500;
 
 type CloudSession = {
   id: string;
@@ -1087,18 +1087,29 @@ export async function syncAccountSessions(
     );
   }
 
-  const { data: sessionData, error: sessionError } = await client
-    .from("sessions")
-    .select(
-      "id,user_id,subject_id,subject_name,chapter_id,chapter_name,selected_chapters,syllabus_exam,started_at,ended_at,activity_segments,feedback_submitted_at,planned_duration_minutes,status,session_kind,right_count,wrong_count,couldnt_solve_count,timed_question_count,active_time_ms,avg_time_per_question_ms",
-    )
-    .eq("user_id", user.id)
-    .order("started_at", { ascending: false })
-    .limit(LOCAL_CLOUD_CACHE_LIMIT);
-  if (sessionError) {
-    throw new Error(`Could not load cloud sessions: ${sessionError.message}`);
+  const cloudSessions: CloudSession[] = [];
+  for (let offset = 0; ; offset += CLOUD_SESSION_PAGE_SIZE) {
+    const { data, error } = await client
+      .from("sessions")
+      .select(
+        "id,user_id,subject_id,subject_name,chapter_id,chapter_name,selected_chapters,syllabus_exam,started_at,ended_at,activity_segments,feedback_submitted_at,planned_duration_minutes,status,session_kind,right_count,wrong_count,couldnt_solve_count,timed_question_count,active_time_ms,avg_time_per_question_ms",
+      )
+      .eq("user_id", user.id)
+      .order("started_at", { ascending: false })
+      .order("id", { ascending: true })
+      .range(offset, offset + CLOUD_SESSION_PAGE_SIZE - 1);
+    if (error) {
+      const message = error.message.includes(
+        "column sessions.activity_segments does not exist",
+      )
+        ? "The Supabase project is missing migration 20261201090000_revision_module_v1.sql. Apply it, then retry sync."
+        : error.message;
+      throw new Error(`Could not load cloud sessions: ${message}`);
+    }
+    const page = (data ?? []) as CloudSession[];
+    cloudSessions.push(...page);
+    if (page.length < CLOUD_SESSION_PAGE_SIZE) break;
   }
-  const cloudSessions = (sessionData ?? []) as CloudSession[];
 
   const cloudTopics: CloudWeakTopic[] = [];
   for (let offset = 0; offset < cloudSessions.length; offset += 100) {

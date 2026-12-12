@@ -4,7 +4,7 @@
 1. **Single compact utility bar:** pending feedback/sync state + account email/sign-out + today's study interval. One coherent horizontal composition; wrap intelligently on narrow screens.
 2. **Practice overview:** subject target rows and progress rings; four metric chips for recent accuracy, recent average time, chapter coverage, and practice streak; a brief note about metric windows; total questions practiced and saved facts.
 3. **Create Session:** primary focal point, visually stronger than utility/status/account elements. Select one or more chapters across subjects, then duration and starting question. Avoid placing a large AccountPanel between dashboard and session creation.
-4. **Today's history:** gradient separator, bounded scrollable container, refined session cards.
+4. **Today's history:** quiet neutral separator, bounded scrollable container, compact session cards.
 5. Other secondary information may follow without pushing the primary action below the fold unnecessarily.
 
 ## Utility bar composition
@@ -39,3 +39,17 @@
 - Animate opacity/transform only; avoid layout-thrashing.
 - Keep focus visible after navigation and keyboard interactions.
 - Honour reduced-motion preferences.
+
+## Revision workspace
+- Keep question and fact review queues separate. Questions appear as horizontal rows; facts use a two-column grid.
+- Each item should expose the available subject/chapter or topic, review state, and last-reviewed context without combining unlike item types into one priority list.
+- Keep the review action focused on one current item at a time. Show the prompt first, then its solution or answer on the other side of a flip-style card; feedback applies to that item before moving on.
+- A fact card may be created from review feedback when useful, but its creation form must not interrupt the next-item flow or become a mandatory extra step.
+
+## Revision card detail
+- Opening a queue item expands its thumbnail into a photo-led hero. Question cards page through the prompt and every solution image; fact cards page between front and answer.
+- Queue thumbnails may crop to cover. Detail images show the whole photo, with a separate zoom view for close inspection.
+- On touch, use native horizontal swiping. On mouse, capture the pointer, wait for 8px before locking to an axis, move the track one-to-one, and change page only after a drag exceeds 50px.
+- While the hero is fully expanded, allow horizontal paging and keep the dots and arrow-key controls available. As the user scrolls the detail, disable paging and let vertical movement scroll content; a downward drag at the top dismisses the detail.
+- Keep the hero separate from the detail scroller so its spring-driven shrink cannot feed back into the scroll position. Restore snap behavior after the release animation ends.
+- Use a black image stage, bright volt labels, a centered SVG close icon, and a black-backed dot pill. Preserve text/image content without cropping and omit empty optional sections.

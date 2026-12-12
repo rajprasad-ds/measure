@@ -57,19 +57,23 @@ build. Use `npm run build` to verify the app before deployment.
 11. Run `supabase/migrations/20261126100000_multi_chapter_attempt_attribution.sql`
    to save multiple selected chapters per session and attribute attempts and
    weak topics to their actual subject and chapter.
-12. In **Authentication → URL Configuration**, add the local redirect URL
+12. Run `supabase/migrations/20261201090000_revision_module_v1.sql` to add
+   revision-session fields, question reviews, and revision scheduling fields.
+   The current app's cloud history sync requires this migration; without it,
+   session pulls fail and data from other devices will not load.
+13. In **Authentication → URL Configuration**, add the local redirect URL
    `http://localhost:5173/**` (and `http://127.0.0.1:5173/**` if using that
    address) to the redirect allow list.
-13. Keep email/password authentication enabled. With email confirmation
+14. Keep email/password authentication enabled. With email confirmation
    enabled, new users must confirm the email before signing in.
-14. Start the app locally, create an account, and test a session. Existing
+15. Start the app locally, create an account, and test a session. Existing
     device-only sessions are not uploaded automatically; while signed in, use
     **Import local data to this account** to opt into uploading it.
 
 The migrations create `sessions`, `session_weak_topics`, `attempts`, `questions`,
-`fact_cards`, `question_fact_links`, `fact_reviews`, `images`,
-`weekly_study_schedules`, and `chapter_thresholds`, enable Row Level Security,
-and add transaction-safe RPCs for syncing sessions and attempts. Weekly
+`fact_cards`, `question_fact_links`, `fact_reviews`, `question_reviews`,
+`images`, `weekly_study_schedules`, and `chapter_thresholds`, enable Row Level
+Security, and add transaction-safe RPCs for syncing sessions and attempts. Weekly
 schedules and chapter thresholds are isolated by Supabase user ID.
 Each account can only access its own data. The syllabus catalog remains in
 `syllabus.json`; sessions store the selected subject/chapter pairs and
@@ -81,13 +85,14 @@ not receive fabricated attempt records.
 
 Completed sessions are written to IndexedDB first. While signed in, pending
 records sync when online; failed or offline uploads remain local and can be
-retried with **Sync now**. Weekly Study Interval schedules are also stored
+retried with **Sync now**. All synced session history is pulled into the local
+cache so history and all-time totals stay consistent across devices. Weekly
+Study Interval schedules are also stored
 locally first and reconciled with the signed-in account during sync. A local
 daily schedule snapshot is captured once per calendar date; editing the
-recurring schedule does not rewrite a snapshot already captured for today. Synced cloud history is retained remotely, while the
-device caches the latest 50 synced sessions per account. Unsynced records are
-never removed by cache cleanup. Signed-out sessions remain local until the user
-chooses to import them into an account.
+recurring schedule does not rewrite a snapshot already captured for today.
+Signed-out sessions remain local until the user chooses to import them into an
+account.
 
 The average time per question is active time divided by the number of timed
 questions; skipped questions are not included. Session summaries also store

@@ -40,5 +40,27 @@ All interactive components must consider: default, hover, active, focus-visible,
 - Include safe-area inset and keyboard/focus handling.
 
 ## History panel
-- Scrollable inset container, soft gradient separator and refined session cards.
+- Scrollable inset container, a quiet neutral separator, and compact session cards.
 - Empty/loading/error states remain inside the same container.
+
+## Shared card treatment
+- Use black as the canvas, `#121212` for card surfaces, and volt only for primary actions, focus, active states, and key numbers.
+- Keep card titles bold and readable; labels use sentence case. Do not rely on color alone to communicate status.
+- Hide optional fields and their containers when they have no value. Titles wrap instead of overlapping neighboring metadata.
+- Show question and solution photos whole. Keep a photo-led card's front and back as separate, navigable sides rather than stacking the images.
+
+## Revision queues
+- Keep question cards as horizontal rows and fact cards in a two-column grid.
+- Give each queue a clear type-specific heading and useful available context; do not combine question and fact items into one indistinct priority list.
+- Let queue thumbnails use cover crops; preserve the full question/solution imagery in detail and omit metadata that is unavailable.
+- Provide visible hover, focus-visible, selected, disabled, loading, empty, and error states as applicable.
+
+## Revision detail hero
+- The expanded card uses one spring-driven hero with horizontally paged prompt/solution or fact-front/answer sides. When a question has multiple solution images, include each as a numbered solution page in the hero.
+- Put image labels at the upper left and keep page dots in a translucent black pill for contrast on any photo.
+- Use a centered SVG cross in the black close button; icon-only controls need accessible names and visible focus.
+- Touch uses native horizontal swiping. Mouse dragging captures the pointer, locks to horizontal or vertical after 8px, moves the track one-to-one, and pages after a 50px release threshold.
+- Detail images use contain sizing and expose a zoom view with zoom controls; open at fit-to-view without upscaling small source images, and report zoom relative to the original image size.
+- Only allow image paging while the hero is fully expanded. Restore scroll snapping after smooth paging finishes, including a timeout fallback.
+- Keep dots clickable and support left/right arrows. Respect reduced-motion settings.
+- A downward vertical drag at the top may dismiss the detail; vertical movement elsewhere scrolls the detail content.

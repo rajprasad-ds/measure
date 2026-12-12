@@ -117,10 +117,10 @@ export default function SyncScreen({
         <div className="sync-overview-top">
           <div className="sync-overview-copy">
             <p className="sync-overline">BACKUP STATUS</p><h2>{allComplete ? "All caught up" : headline}</h2><p>{description}</p>
-            {signedIn && pendingPhotoCount > 0 && driveStatus !== "connected" && (
+            {signedIn && driveStatus !== "connected" && (
               <button className="sync-drive-connect-inline" type="button" onClick={onConnectDrive}
                 disabled={driveStatus === "loading" || driveStatus === "connecting"}>
-                {driveStatus === "connecting" ? "Connecting…" : driveStatus === "error" ? "Reconnect Google Drive" : "Connect Google Drive"}
+                {driveStatus === "connecting" ? "Connecting…" : driveStatus === "error" ? "Reconnect Google Drive" : pendingPhotoCount > 0 ? "Connect Google Drive" : "Connect Drive to view photos"}
               </button>
             )}
           </div>
@@ -167,9 +167,13 @@ export default function SyncScreen({
       </section>
       <section className="sync-section sync-drive-section">
         <div className="sync-section-heading"><div><p className="sync-overline">PHOTO BACKUP</p><h2>Google Drive</h2></div>
-          <span>{driveStatus === "connected" ? "Connected" : driveStatus === "error" ? "Needs attention" : pendingPhotoCount > 0 ? "Waiting for connection" : "Not needed"}</span></div>
+          <span>{driveStatus === "connected" ? "Connected" : driveStatus === "error" ? "Needs attention" : driveStatus === "loading" ? "Checking connection" : pendingPhotoCount > 0 ? "Waiting for connection" : signedIn ? "Available to connect" : "Not connected"}</span></div>
         {pendingPhotoCount === 0
-          ? <p className="sync-empty">No photos are waiting to upload. Google Drive access is not needed right now.</p>
+          ? <p className="sync-empty">{driveStatus === "connected"
+              ? "No photos are waiting to upload. Google Drive is connected for viewing backed-up photos."
+              : signedIn
+                ? "No photos are waiting to upload. Connect Google Drive to view photos backed up from another device."
+                : "Sign in to Measure before connecting Google Drive to view photos."}</p>
           : <p className="sync-muted">{driveStatus === "connected"
               ? (photoUploadProgress.total > 0 ? photoUploadProgress.completed + " of " + photoUploadProgress.total + " photos processed in the latest upload pass." : pendingPhotoCount + " photos are waiting for backup.")
               : driveStatus === "connecting"

@@ -1,18 +1,15 @@
 :root {
   color-scheme: dark;
-  --measure-bg: #141414;
-  --measure-card: #050505;
+  --measure-bg: #000000;
+  --measure-card: #121212;
   --measure-line: #262626;
   --measure-text: #ffffff;
-  --measure-muted: #8d8d8d;
-  --measure-lime: #a3ff3c;
-  --measure-lime-soft: #bdff8a;
-  --measure-red: #ff3b3b;
-  --measure-green: #5fd35f;
-  --measure-blue: #34c8ff;
-  --measure-amber: #ffb020;
-  --measure-radius-card: 28px;
-  --measure-radius-hero: 34px;
+  --measure-muted: #9b9b9b;
+  --measure-lime: #ceff00;
+  --measure-red: #ff6b6b;
+  --measure-green: #ceff00;
+  --measure-radius-card: 24px;
+  --measure-radius-hero: 32px;
   --measure-radius-pill: 999px;
   --measure-content-width: 430px;
   --measure-content-gutter: 14px;

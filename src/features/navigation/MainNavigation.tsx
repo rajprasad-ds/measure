@@ -12,7 +12,6 @@ const TABS: Array<{ id: Tab; label: string }> = [
   { id: "revision", label: "Revision" },
   { id: "cards", label: "Cards" },
   { id: "history", label: "History" },
-  { id: "sync", label: "Sync" },
 ];
 
 function TabIcon({ tab }: { tab: Tab }) {

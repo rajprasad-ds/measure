@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { createPortal } from "react-dom";
+import { AnimatePresence, animate, motion, useMotionValue, useMotionValueEvent, useScroll, useSpring, useTransform } from "motion/react";
 import { database, type AttemptRecord, type SessionRecord } from "../../database";
 import type {
   FactCard,
@@ -6,6 +8,7 @@ import type {
   QuestionCard,
   QuestionFactLink,
 } from "../cards/types";
+import { getChapter, getSubject } from "../../syllabus";
 import CardImage from "../images/CardImage";
 import MainNavigation from "../navigation/MainNavigation";
 import { getLocalDateKey } from "../study-interval/studyInterval";
@@ -45,6 +48,7 @@ type Props = {
   intervals: ResolvedStudyInterval[];
   remainingStudyMinutes: number;
   onNavigate: (tab: "practice" | "revision" | "cards" | "history" | "sync") => void;
+  onConnectDrive: () => Promise<boolean>;
   onCommitted: () => Promise<void>;
 };
 
@@ -74,6 +78,786 @@ function getCardText(card: QuestionCard | FactCard | undefined): string {
   return card?.promptText || "This card has no text prompt.";
 }
 
+function formatQueueDate(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "date unavailable"
+    : date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function getDueLabel(dueAt: string, now: number): string {
+  const remainingMs = Date.parse(dueAt) - now;
+  if (!Number.isFinite(remainingMs)) return "Due date unavailable";
+  if (remainingMs <= 0) {
+    const overdueDays = Math.ceil(Math.abs(remainingMs) / 86_400_000);
+    return overdueDays > 1 ? `Overdue ${overdueDays} days` : "Due today";
+  }
+  const days = Math.ceil(remainingMs / 86_400_000);
+  return days === 1 ? "Due tomorrow" : `Due in ${days} days`;
+}
+
+function formatPlannedDuration(minutes: number): string {
+  const totalSeconds = Math.max(1, Math.round(minutes * 60));
+  if (totalSeconds < 60) return `${totalSeconds} sec`;
+  const wholeMinutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return seconds === 0
+    ? `${wholeMinutes} min`
+    : `${wholeMinutes} min ${seconds} sec`;
+}
+
+function getCardLocation(card: Pick<QuestionCard | FactCard, "subjectId" | "chapterId">) {
+  const subject = getSubject(card.subjectId);
+  const chapter = getChapter(card.subjectId, card.chapterId);
+  return `${subject?.name ?? card.subjectId} · ${chapter?.name ?? card.chapterId}`;
+}
+
+function getTopicNames(card: Pick<QuestionCard | FactCard, "subjectId" | "chapterId" | "topicIds">) {
+  const topics = getChapter(card.subjectId, card.chapterId)?.topics ?? [];
+  return card.topicIds.flatMap((id) => {
+    const topic = topics.find((candidate) => candidate.id === id);
+    return topic ? [topic.name] : [];
+  });
+}
+
+function getFactReviewLabel(review: FactReviewRecord | undefined): string {
+  if (!review) return "Not reviewed yet";
+  const outcome = review.outcome === "recalled" ? "Recalled" : "Forgot";
+  const rating = review.rating
+    ? ` · ${review.rating[0].toUpperCase()}${review.rating.slice(1)}`
+    : "";
+  return `${outcome}${rating}`;
+}
+
+function RevisionCardThumbnail({
+  layoutId,
+  imageId,
+  fallback,
+  alt,
+  className,
+}: {
+  layoutId: string;
+  imageId?: string;
+  fallback: string;
+  alt: string;
+  className: string;
+}) {
+  return (
+    <motion.div
+      layoutId={layoutId}
+      className={className}
+      transition={{ type: "spring", stiffness: 260, damping: 29 }}
+    >
+      {imageId ? (
+        <CardImage imageId={imageId} alt={alt} />
+      ) : (
+        <span className="revision-card-placeholder">{fallback}</span>
+      )}
+    </motion.div>
+  );
+}
+
+type SelectedRevisionCard =
+  | { type: "question"; card: QuestionCard }
+  | { type: "fact"; card: FactCard };
+
+function QuestionQueueCard({
+  card,
+  attempts,
+  questionReviews,
+  index,
+  isSelected,
+  onOpen,
+}: {
+  card: QuestionCard;
+  attempts: AttemptRecord[];
+  questionReviews: QuestionReviewRecord[];
+  index: number;
+  isSelected: boolean;
+  onOpen: () => void;
+}) {
+  const latestAttempt = attempts
+    .filter((attempt) => attempt.questionId === card.id)
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
+  const latestReview = questionReviews
+    .filter((review) => review.questionId === card.id)
+    .sort((left, right) => right.reviewedAt.localeCompare(left.reviewedAt))[0];
+  const topics = getTopicNames(card);
+
+  return (
+    <button
+      type="button"
+      className={`revision-queue-question${isSelected ? " is-selected" : ""}`}
+      onClick={onOpen}
+      aria-label={`Open question card: ${card.promptText || "Photo-based question"}`}
+    >
+      <RevisionCardThumbnail
+        layoutId={`revision-card-media-question-${card.id}`}
+        className="revision-queue-question-image"
+        imageId={card.promptImageId}
+        alt="Question preview"
+        fallback="Q"
+      />
+      <span className="revision-queue-question-copy">
+        <span className="revision-queue-question-meta">
+          <span>{index === 0 ? "Review first" : `Next · ${index + 1}`}</span>
+          <span>{card.difficulty ?? "Difficulty not set"}</span>
+        </span>
+        <strong>{card.promptText || "Photo-based question"}</strong>
+        <span className="revision-queue-question-location">{getCardLocation(card)}</span>
+        <span className="revision-queue-question-topics">
+          {topics.slice(0, 2).join(" · ") || "No topics tagged"}
+        </span>
+        <small>
+          {latestReview
+            ? `Last review: ${latestReview.result.replace(/_/g, " ")} · ${formatQueueDate(latestReview.reviewedAt)}`
+            : latestAttempt
+            ? `${latestAttempt.result.replace(/_/g, " ")} · ${formatQueueDate(latestAttempt.createdAt)}`
+            : card.timesSeen > 0
+              ? `Practiced ${card.timesSeen} times`
+              : "No practice history yet"}
+        </small>
+      </span>
+    </button>
+  );
+}
+
+function FactQueueCard({
+  card,
+  now,
+  latestReview,
+  isSelected,
+  onOpen,
+}: {
+  card: FactCard;
+  now: number;
+  latestReview?: FactReviewRecord;
+  isSelected: boolean;
+  onOpen: () => void;
+}) {
+  const topics = getTopicNames(card);
+
+  return (
+    <article className="revision-queue-fact">
+      <button
+        type="button"
+        className={`revision-fact-tile${isSelected ? " is-selected" : ""}`}
+        aria-label={`Open ${card.kind} card: ${card.promptText || "Photo recall prompt"}`}
+        onClick={onOpen}
+      >
+        <RevisionCardThumbnail
+          layoutId={`revision-card-media-fact-${card.id}`}
+          className="revision-fact-tile-image"
+          imageId={card.promptImageId}
+          alt="Fact recall prompt"
+          fallback={card.kind}
+        />
+        <span className="revision-fact-tile-content">
+          <span className="revision-fact-tile-heading">
+            <strong>{card.promptText || "Photo recall prompt"}</strong>
+            <span>{card.kind}</span>
+          </span>
+          <span className="revision-fact-tile-location">{getCardLocation(card)}</span>
+          <span className="revision-fact-tile-topics">
+            {topics.slice(0, 2).join(" · ") || "No topics tagged"}
+          </span>
+          <span className="revision-fact-tile-review">
+            <strong>{getFactReviewLabel(latestReview)}</strong>
+            {latestReview && <time>{formatQueueDate(latestReview.reviewedAt)}</time>}
+          </span>
+          <span className="revision-fact-tile-due">{getDueLabel(card.dueAt, now)}</span>
+        </span>
+      </button>
+    </article>
+  );
+}
+
+function ExpandedRevisionCard({
+  selection,
+  attempts,
+  questionReviews,
+  factReviews,
+  questions,
+  facts,
+  links,
+  now,
+  closeButtonRef,
+  onConnectDrive,
+  onClose,
+}: {
+  selection: SelectedRevisionCard;
+  attempts: AttemptRecord[];
+  questionReviews: QuestionReviewRecord[];
+  factReviews: FactReviewRecord[];
+  questions: QuestionCard[];
+  facts: FactCard[];
+  links: QuestionFactLink[];
+  now: number;
+  closeButtonRef: RefObject<HTMLButtonElement | null>;
+  onConnectDrive: () => Promise<boolean>;
+  onClose: () => void;
+}) {
+  const card = selection.card;
+  const question = selection.type === "question" ? selection.card : undefined;
+  const fact = selection.type === "fact" ? selection.card : undefined;
+  const topics = getTopicNames(selection.card);
+  const detailScrollRef = useRef<HTMLDivElement>(null);
+  const carouselRef = useRef<HTMLDivElement>(null);
+  const [activeSlide, setActiveSlide] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [isSettling, setIsSettling] = useState(false);
+  const [canPage, setCanPage] = useState(true);
+  const dismissY = useMotionValue(0);
+  const pointerGestureRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startScrollLeft: number;
+    startScrollTop: number;
+    startPage: number;
+    axis: "" | "horizontal" | "scroll" | "dismiss";
+    lastY: number;
+    lastTime: number;
+    velocityY: number;
+    canPage: boolean;
+  } | null>(null);
+  const snapRestoreCleanupRef = useRef<(() => void) | null>(null);
+  const { scrollY } = useScroll({ container: detailScrollRef });
+  useEffect(() => () => snapRestoreCleanupRef.current?.(), []);
+  const expandedHeight = Math.min(360, Math.max(240, window.innerHeight * 0.42));
+  const targetHeroHeight = useTransform(
+    scrollY,
+    [0, 180],
+    [expandedHeight, expandedHeight * 0.5],
+  );
+  const heroHeight = useSpring(targetHeroHeight, {
+    stiffness: 260,
+    damping: 38,
+    mass: 0.55,
+  });
+  useMotionValueEvent(scrollY, "change", (value) => {
+    const shouldPage = value < 2;
+    setCanPage((current) => current === shouldPage ? current : shouldPage);
+  });
+  const questionAttempts = question
+    ? attempts
+        .filter((attempt) => attempt.questionId === question.id)
+        .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+    : [];
+  const questionHistory = question
+    ? questionReviews
+        .filter((review) => review.questionId === question.id)
+        .sort((left, right) => right.reviewedAt.localeCompare(left.reviewedAt))
+    : [];
+  const factHistory = fact
+    ? factReviews
+        .filter((review) => review.factId === fact.id)
+        .sort((left, right) => right.reviewedAt.localeCompare(left.reviewedAt))
+    : [];
+  const relatedFactIds = question
+    ? links
+        .filter((link) => link.questionId === question.id && !link.deletedAt)
+        .map((link) => link.factId)
+    : [];
+  const relatedFacts = facts.filter((candidate) => relatedFactIds.includes(candidate.id));
+  const linkedQuestionIds = fact
+    ? links
+        .filter((link) => link.factId === fact.id && !link.deletedAt)
+        .map((link) => link.questionId)
+    : [];
+  const relatedQuestions = questions.filter((candidate) => linkedQuestionIds.includes(candidate.id));
+  const heading = question
+    ? question.promptText || "Photo-based question"
+    : fact?.promptText || "Photo recall prompt";
+  const layoutId = `revision-card-media-${selection.type}-${card.id}`;
+  type DetailSlide = {
+    label: string;
+    alt: string;
+    imageId?: string;
+    fallback: string;
+    text?: string;
+  };
+  const questionSolutionImageIds = question
+    ? question.solutionImageIds?.length
+      ? question.solutionImageIds
+      : question.solutionImageId
+        ? [question.solutionImageId]
+        : []
+    : [];
+  const questionSolutionSlides: DetailSlide[] = question
+    ? questionSolutionImageIds.length > 0
+      ? questionSolutionImageIds.map((imageId, index) => ({
+          label: questionSolutionImageIds.length > 1 ? `Solution ${index + 1}` : "Solution",
+          alt: questionSolutionImageIds.length > 1
+            ? `Question solution ${index + 1}`
+            : "Question solution",
+          imageId,
+          fallback: question.solutionText || "No solution saved",
+        }))
+      : [{
+          label: "Solution",
+          alt: "Question solution",
+          fallback: question.solutionText || "No solution saved",
+          text: question.solutionText,
+        }]
+    : [];
+  const slides: DetailSlide[] = question
+    ? [
+        {
+          label: "Question",
+          alt: "Question prompt",
+          imageId: question.promptImageId,
+          fallback: "Question prompt",
+        },
+        ...questionSolutionSlides,
+      ]
+    : [
+        {
+          label: "Prompt",
+          alt: "Fact card front",
+          imageId: fact?.promptImageId,
+          fallback: "Fact prompt",
+        },
+        {
+          label: "Answer",
+          alt: "Fact card back",
+          imageId: fact?.contentImageId,
+          fallback: fact?.contentText || "No answer saved",
+          text: fact?.contentText,
+        },
+      ];
+  const questionRecallRate = questionHistory.length
+    ? Math.round(
+        (questionHistory.filter((review) =>
+          review.result === "right" || review.result === "right_slow",
+        ).length /
+          questionHistory.length) *
+          100,
+      )
+    : null;
+  const factRecallRate = factHistory.length
+    ? Math.round(
+        (factHistory.filter((review) => review.outcome === "recalled").length /
+          factHistory.length) *
+          100,
+      )
+    : null;
+  const recentQuestionHistory = questionHistory.slice(0, 8).reverse();
+  const recentFactHistory = factHistory.slice(0, 8).reverse();
+
+  function handleCarouselScroll() {
+    const track = carouselRef.current;
+    if (!track) return;
+    const nextSlide = Math.round(track.scrollLeft / Math.max(track.clientWidth, 1));
+    setActiveSlide((current) => current === nextSlide ? current : nextSlide);
+  }
+
+  function showSlide(index: number) {
+    const track = carouselRef.current;
+    if (!track || !canPage || (detailScrollRef.current?.scrollTop ?? 0) >= 2) return;
+    settleTrackToPage(index);
+  }
+
+  function settleTrackToPage(index: number) {
+    const track = carouselRef.current;
+    if (!track) return;
+    snapRestoreCleanupRef.current?.();
+    const targetPage = Math.min(slides.length - 1, Math.max(0, index));
+    const targetLeft = targetPage * track.clientWidth;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    track.style.scrollSnapType = "none";
+    if (reducedMotion) {
+      track.scrollLeft = targetLeft;
+      track.style.scrollSnapType = "";
+      setIsDragging(false);
+      setIsSettling(false);
+      return;
+    }
+
+    let timerId = 0;
+    const restoreScrollSnap = () => {
+      if (timerId) window.clearTimeout(timerId);
+      track.removeEventListener("scrollend", restoreScrollSnap);
+      track.style.scrollSnapType = "";
+      setIsDragging(false);
+      setIsSettling(false);
+      if (snapRestoreCleanupRef.current === restoreScrollSnap) {
+        snapRestoreCleanupRef.current = null;
+      }
+    };
+    snapRestoreCleanupRef.current = restoreScrollSnap;
+    track.addEventListener("scrollend", restoreScrollSnap, { once: true });
+    setIsDragging(false);
+    setIsSettling(true);
+    track.scrollTo({ left: targetLeft, behavior: "smooth" });
+    timerId = window.setTimeout(restoreScrollSnap, 700);
+  }
+
+  function handleCarouselPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.pointerType !== "mouse" || event.button !== 0) return;
+    if (event.target instanceof Element && event.target.closest("button")) return;
+    const track = carouselRef.current;
+    const scrollArea = detailScrollRef.current;
+    if (!track || !scrollArea) return;
+    const startScrollTop = scrollArea.scrollTop;
+    pointerGestureRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startScrollLeft: track.scrollLeft,
+      startScrollTop,
+      startPage: Math.round(track.scrollLeft / Math.max(track.clientWidth, 1)),
+      axis: "",
+      lastY: event.clientY,
+      lastTime: event.timeStamp,
+      velocityY: 0,
+      canPage: startScrollTop < 2,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  }
+
+  function handleCarouselPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const gesture = pointerGestureRef.current;
+    const track = carouselRef.current;
+    const scrollArea = detailScrollRef.current;
+    if (!gesture || gesture.pointerId !== event.pointerId || !track || !scrollArea) return;
+    const deltaX = event.clientX - gesture.startX;
+    const deltaY = event.clientY - gesture.startY;
+    const axisWasPending = !gesture.axis;
+    if (axisWasPending) {
+      if (Math.hypot(deltaX, deltaY) < 8) return;
+      gesture.axis = Math.abs(deltaX) > Math.abs(deltaY)
+        ? "horizontal"
+        : deltaY > 0 && gesture.startScrollTop < 2
+          ? "dismiss"
+          : "scroll";
+    }
+    const elapsedSeconds = Math.max((event.timeStamp - gesture.lastTime) / 1000, 0.001);
+    gesture.velocityY = (event.clientY - gesture.lastY) / elapsedSeconds;
+    gesture.lastY = event.clientY;
+    gesture.lastTime = event.timeStamp;
+
+    if (gesture.axis === "horizontal") {
+      if (!gesture.canPage) return;
+      event.preventDefault();
+      track.style.scrollSnapType = "none";
+      track.scrollLeft = gesture.startScrollLeft - deltaX;
+      if (axisWasPending) setIsDragging(true);
+    } else if (gesture.axis === "scroll") {
+      event.preventDefault();
+      scrollArea.scrollTop = Math.max(0, gesture.startScrollTop - deltaY);
+    } else {
+      event.preventDefault();
+      dismissY.set(Math.max(0, deltaY));
+    }
+  }
+
+  function finishCarouselPointer(event: ReactPointerEvent<HTMLDivElement>) {
+    const gesture = pointerGestureRef.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    pointerGestureRef.current = null;
+    setIsDragging(false);
+    if (gesture.axis === "horizontal" && gesture.canPage) {
+      const deltaX = event.clientX - gesture.startX;
+      const targetPage = Math.abs(deltaX) > 50
+        ? gesture.startPage + (deltaX < 0 ? 1 : -1)
+        : gesture.startPage;
+      settleTrackToPage(targetPage);
+    } else if (gesture.axis === "dismiss") {
+      const deltaY = event.clientY - gesture.startY;
+      if (deltaY > 100 || gesture.velocityY > 700) {
+        onClose();
+      } else {
+        animate(dismissY, 0, { type: "spring", stiffness: 300, damping: 32 });
+      }
+    } else {
+      setIsDragging(false);
+    }
+  }
+
+  return (
+    <motion.div
+      className="revision-detail-backdrop"
+      role="presentation"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.18 }}
+      onClick={onClose}
+    >
+      <motion.section
+        className="revision-detail-screen"
+        style={{ y: dismissY }}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="revision-detail-title"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <motion.div
+          layoutId={layoutId}
+          className="revision-detail-hero"
+          style={{ height: heroHeight }}
+          transition={{ type: "spring", stiffness: 260, damping: 29 }}
+          onPointerDown={handleCarouselPointerDown}
+          onPointerMove={handleCarouselPointerMove}
+          onPointerUp={finishCarouselPointer}
+          onPointerCancel={finishCarouselPointer}
+        >
+          <div className="revision-detail-topbar">
+            <span>
+              {selection.type === "question"
+                ? "Question card"
+                : `${fact?.kind?.replace(/^\w/, (letter) => letter.toUpperCase()) ?? "Fact"} card`}
+            </span>
+            <button
+              ref={closeButtonRef}
+              className="revision-detail-close"
+              type="button"
+              aria-label="Close card details"
+              onClick={onClose}
+            >
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path d="m5 5 10 10M15 5 5 15" />
+              </svg>
+            </button>
+          </div>
+          <div
+            ref={carouselRef}
+            className={[
+              "revision-detail-track",
+              canPage ? "is-pageable" : "",
+              isDragging ? "is-dragging" : "",
+              isSettling ? "is-settling" : "",
+            ].filter(Boolean).join(" ")}
+            role="region"
+            aria-label={question ? "Question and solution images" : "Fact card front and back"}
+            tabIndex={0}
+            onScroll={handleCarouselScroll}
+            onKeyDown={(event) => {
+              if (!canPage) return;
+              if (event.key === "ArrowLeft") showSlide(Math.max(0, activeSlide - 1));
+              if (event.key === "ArrowRight") showSlide(Math.min(slides.length - 1, activeSlide + 1));
+            }}
+          >
+            {slides.map((slide) => (
+              <div className="revision-detail-slide" key={slide.label}>
+                <span className="revision-detail-slide-label">{slide.label}</span>
+                {slide.imageId ? (
+                  <CardImage
+                    imageId={slide.imageId}
+                    alt={slide.alt}
+                    onConnectDrive={onConnectDrive}
+                    zoomable
+                  />
+                ) : (
+                  <div className="revision-detail-slide-copy">
+                    <p>{slide.text || slide.fallback}</p>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+          <div className="revision-detail-pagination" role="group" aria-label="Choose card side">
+            {slides.map((slide, index) => (
+              <button
+                type="button"
+                key={slide.label}
+                aria-label={`Show ${slide.label.toLowerCase()} side`}
+                aria-current={activeSlide === index}
+                disabled={!canPage}
+                onClick={() => showSlide(index)}
+              />
+            ))}
+          </div>
+        </motion.div>
+        <div className="revision-detail-scroll" ref={detailScrollRef}>
+        <motion.div
+          className="revision-detail-content"
+          style={{ paddingTop: expandedHeight + 22 }}
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 8 }}
+          transition={{ duration: 0.24, delay: 0.12 }}
+        >
+          <h2 id="revision-detail-title">{heading}</h2>
+          <p className="revision-detail-location">{getCardLocation(card)}</p>
+          <div className="revision-detail-topics">
+            {topics.length > 0
+              ? topics.map((topic) => <span key={topic}>{topic}</span>)
+              : <span>No topics tagged</span>}
+          </div>
+
+          {question && (
+            <>
+              <div className="revision-detail-stats">
+                <div>
+                  <strong>{questionRecallRate === null ? "—" : `${questionRecallRate}%`}</strong>
+                  <span>Recall rate</span>
+                </div>
+                <div><strong>{questionHistory.length || questionAttempts.length || question.timesSeen}</strong><span>Reviews</span></div>
+                <div><strong>{questionHistory[0] ? formatQueueDate(questionHistory[0].reviewedAt) : "—"}</strong><span>Last revised</span></div>
+              </div>
+              {recentQuestionHistory.length > 0 && (
+                <div className="revision-detail-history-bars" role="img" aria-label="Recent question review outcomes, oldest to newest">
+                  {recentQuestionHistory.map((review) => (
+                    <i
+                      className={
+                        review.result === "right"
+                          ? "is-recalled"
+                          : review.result === "right_slow"
+                            ? "is-partial"
+                            : "is-forgotten"
+                      }
+                      key={review.id}
+                    />
+                  ))}
+                </div>
+              )}
+              {question.solutionText && (
+                <details className="revision-detail-accordion">
+                  <summary>Answer text</summary>
+                  <p>{question.solutionText}</p>
+                </details>
+              )}
+              <section className="revision-detail-section">
+                <p className="eyebrow">Question details</p>
+                <dl className="revision-detail-definition-list">
+                  <dt>Subject</dt><dd>{getSubject(question.subjectId)?.name ?? question.subjectId}</dd>
+                  <dt>Chapter</dt><dd>{getChapter(question.subjectId, question.chapterId)?.name ?? question.chapterId}</dd>
+                  <dt>Topic</dt><dd>{topics.join(", ") || "No topics tagged"}</dd>
+                  <dt>Difficulty</dt><dd>{question.difficulty ?? "Not set"}</dd>
+                  <dt>Added</dt><dd>{formatQueueDate(question.createdAt)}</dd>
+                  {question.createdFromAttemptId && <><dt>Source</dt><dd>Practice feedback</dd></>}
+                </dl>
+              </section>
+              {(question.smarterApproachText || question.smarterApproachImageId) && (
+                <section className="revision-detail-section">
+                  <p className="eyebrow">Smarter approach</p>
+                  {question.smarterApproachText && <p>{question.smarterApproachText}</p>}
+                  {question.smarterApproachImageId && (
+                    <CardImage
+                      imageId={question.smarterApproachImageId}
+                      alt="Smarter approach"
+                      onConnectDrive={onConnectDrive}
+                      zoomable
+                    />
+                  )}
+                </section>
+              )}
+              {question.keyInsight && (
+                <section className="revision-detail-section">
+                  <p className="eyebrow">Key insight</p>
+                  <p>{question.keyInsight}</p>
+                </section>
+              )}
+              {questionHistory.length > 0 && (
+                <section className="revision-detail-section">
+                  <p className="eyebrow">Revision history</p>
+                  {questionHistory.slice(0, 5).map((review) => (
+                    <p className="revision-detail-history-row" key={review.id}>
+                      <strong>{review.result.replace(/_/g, " ").replace(/^\w/, (letter) => letter.toUpperCase())}</strong>
+                      <time>
+                        {formatQueueDate(review.reviewedAt)}
+                        {review.timeMs !== null ? ` · ${formatTime(review.timeMs / 1000)}` : ""}
+                      </time>
+                    </p>
+                  ))}
+                </section>
+              )}
+              {relatedFacts.length > 0 && (
+                <section className="revision-detail-section">
+                  <p className="eyebrow">Linked fact cards</p>
+                  {relatedFacts.map((relatedFact) => (
+                    <details className="revision-detail-accordion" key={relatedFact.id}>
+                      <summary>{relatedFact.promptText || "Photo fact card"}</summary>
+                      {relatedFact.contentText && <p>{relatedFact.contentText}</p>}
+                      {relatedFact.contentImageId && (
+                        <CardImage
+                          imageId={relatedFact.contentImageId}
+                          alt="Linked fact answer"
+                          onConnectDrive={onConnectDrive}
+                          zoomable
+                        />
+                      )}
+                    </details>
+                  ))}
+                </section>
+              )}
+            </>
+          )}
+
+          {fact && (
+            <>
+              <div className="revision-detail-stats">
+                <div>
+                  <strong>{factRecallRate === null ? "—" : `${factRecallRate}%`}</strong>
+                  <span>Recall rate</span>
+                </div>
+                <div><strong>{factHistory.length || fact.reps}</strong><span>Reviews</span></div>
+                <div><strong>{getDueLabel(fact.dueAt, now)}</strong><span>Next review</span></div>
+              </div>
+              {recentFactHistory.length > 0 && (
+                <div className="revision-detail-history-bars" role="img" aria-label="Recent fact recall outcomes, oldest to newest">
+                  {recentFactHistory.map((review) => (
+                    <i
+                      className={review.outcome === "recalled" ? "is-recalled" : "is-forgotten"}
+                      key={review.id}
+                    />
+                  ))}
+                </div>
+              )}
+              {fact.contentText && (
+                <section className="revision-detail-section">
+                  <p className="eyebrow">Answer</p>
+                  <p>{fact.contentText}</p>
+                </section>
+              )}
+              {fact.wrongBelief && (
+                <section className="revision-detail-section">
+                  <p className="eyebrow">Common trap</p>
+                  <p>{fact.wrongBelief}</p>
+                </section>
+              )}
+              {relatedQuestions.length > 0 && (
+                <section className="revision-detail-section">
+                  <p className="eyebrow">Linked questions</p>
+                  {relatedQuestions.map((relatedQuestion) => (
+                    <details className="revision-detail-accordion" key={relatedQuestion.id}>
+                      <summary>{relatedQuestion.promptText || "Photo-based question"}</summary>
+                      {relatedQuestion.solutionText && <p>{relatedQuestion.solutionText}</p>}
+                      {relatedQuestion.solutionImageId && (
+                        <CardImage
+                          imageId={relatedQuestion.solutionImageId}
+                          alt="Linked question solution"
+                          onConnectDrive={onConnectDrive}
+                          zoomable
+                        />
+                      )}
+                    </details>
+                  ))}
+                </section>
+              )}
+              {factHistory.length > 0 && (
+                <section className="revision-detail-section">
+                  <p className="eyebrow">Recall history</p>
+                  {factHistory.slice(0, 5).map((review) => (
+                    <p className="revision-detail-history-row" key={review.id}>
+                      <strong>{getFactReviewLabel(review)}</strong>
+                      <time>{formatQueueDate(review.reviewedAt)}</time>
+                    </p>
+                  ))}
+                </section>
+              )}
+            </>
+          )}
+        </motion.div>
+        </div>
+      </motion.section>
+    </motion.div>
+  );
+}
+
 export default function RevisionScreen(props: Props) {
   const {
     userId,
@@ -87,10 +871,12 @@ export default function RevisionScreen(props: Props) {
     intervals,
     remainingStudyMinutes,
     onNavigate,
+    onConnectDrive,
     onCommitted,
   } = props;
   const [plans, setPlans] = useState<RevisionPlanRecord[]>([]);
   const [active, setActive] = useState<ActiveRevisionSnapshot | null>(null);
+  const [selectedCard, setSelectedCard] = useState<SelectedRevisionCard | null>(null);
   const [requestedMinutes, setRequestedMinutes] = useState(30);
   const [newFactInputs, setNewFactInputs] = useState<
     Record<string, { promptText: string; contentText: string }>
@@ -100,7 +886,56 @@ export default function RevisionScreen(props: Props) {
   const [isWorking, setIsWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const activeRef = useRef<ActiveRevisionSnapshot | null>(null);
+  const detailCloseButtonRef = useRef<HTMLButtonElement>(null);
   activeRef.current = active;
+
+  useEffect(() => {
+    if (!selectedCard) return;
+    const previousFocus = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const focusFrame = window.requestAnimationFrame(() =>
+      detailCloseButtonRef.current?.focus({ preventScroll: true }),
+    );
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSelectedCard(null);
+      } else if (event.key === "Tab") {
+        const dialog = document.querySelector<HTMLElement>(".revision-detail-screen");
+        const focusable = dialog
+          ? Array.from(
+              dialog.querySelectorAll<HTMLElement>(
+                'button:not(:disabled), summary, a[href], [tabindex]:not([tabindex="-1"])',
+              ),
+            )
+          : [];
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (!first || !last) {
+          event.preventDefault();
+          detailCloseButtonRef.current?.focus();
+        } else if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        } else if (!dialog?.contains(document.activeElement)) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.cancelAnimationFrame(focusFrame);
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+      if (previousFocus instanceof HTMLElement) {
+        previousFocus.focus({ preventScroll: true });
+      }
+    };
+  }, [selectedCard]);
 
   const refresh = useCallback(async () => {
     const [activeSnapshot, allPlans] = await Promise.all([
@@ -580,7 +1415,7 @@ export default function RevisionScreen(props: Props) {
     <main className="cards-shell revision-shell">
       <header className="cards-header">
         <div>
-          <p className="eyebrow">MEASURE · ADAPTIVE REVIEW</p>
+          <p className="eyebrow">Measure · adaptive review</p>
           <h1>Revision</h1>
           <p>Let your review history decide what deserves attention next.</p>
         </div>
@@ -594,10 +1429,12 @@ export default function RevisionScreen(props: Props) {
         <section className="revision-panel" aria-live="polite">
           <div className="revision-session-heading">
             <div>
-              <p className="eyebrow">QUESTION REVISION</p>
+              <p className="eyebrow">Question revision</p>
               <h2>{active.phase === "solving" ? "Solve first. Review after." : "End feedback"}</h2>
               {activePlannedSession && (
-                <p className="revision-note">{activePlannedSession.plannedDurationMinutes} minute session</p>
+                <p className="revision-note">
+                  {formatPlannedDuration(activePlannedSession.plannedDurationMinutes)} session
+                </p>
               )}
             </div>
             <div className={`revision-countdown ${remainingSeconds < 60 ? "is-low" : ""}`}>
@@ -794,7 +1631,7 @@ export default function RevisionScreen(props: Props) {
         <section className="revision-panel" aria-live="polite">
           <div className="revision-session-heading">
             <div>
-              <p className="eyebrow">FACT REVISION</p>
+              <p className="eyebrow">Fact revision</p>
               <h2>Recall before revealing</h2>
             </div>
             <button
@@ -873,7 +1710,7 @@ export default function RevisionScreen(props: Props) {
           <section className="revision-panel">
             <div className="revision-session-heading">
               <div>
-                <p className="eyebrow">TODAY’S AVAILABLE STUDY TIME</p>
+                <p className="eyebrow">Today’s available study time</p>
                 <h2>{Math.floor(remainingStudyMinutes)} min remaining</h2>
               </div>
             </div>
@@ -921,12 +1758,23 @@ export default function RevisionScreen(props: Props) {
                 ) : plan.sessions.map((session, index) => (
                   <article className="revision-plan-item" key={session.id}>
                     <div>
-                      <p className="eyebrow">{session.kind === "question_revision" ? "QUESTIONS" : "FACT CARDS"}</p>
-                      <h3>{session.plannedDurationMinutes} min · {session.kind === "question_revision" ? session.questionIds.length : session.factIds.length} cards</h3>
+                      <p className="eyebrow">{session.kind === "question_revision" ? "Questions" : "Fact cards"}</p>
+                      <h3>
+                        {formatPlannedDuration(session.plannedDurationMinutes)} ·{" "}
+                        {session.kind === "question_revision" ? session.questionIds.length : session.factIds.length} cards
+                      </h3>
                       <p>
                         {session.kind === "question_revision"
-                          ? session.questionIds.slice(0, 3).map((id) => questionById.get(id)?.chapterId).filter(Boolean).join(" · ")
-                          : session.factIds.slice(0, 3).map((id) => factById.get(id)?.chapterId).filter(Boolean).join(" · ")}
+                          ? session.questionIds.slice(0, 3)
+                              .map((id) => questionById.get(id))
+                              .filter((card): card is QuestionCard => Boolean(card))
+                              .map(getCardLocation)
+                              .join(" · ")
+                          : session.factIds.slice(0, 3)
+                              .map((id) => factById.get(id))
+                              .filter((card): card is FactCard => Boolean(card))
+                              .map(getCardLocation)
+                              .join(" · ")}
                       </p>
                       <details>
                         <summary>Why these cards?</summary>
@@ -955,35 +1803,87 @@ export default function RevisionScreen(props: Props) {
             </section>
           ))}
           {latestQuestions.length + latestFacts.length > 0 && (
-            <section className="revision-panel">
-              <h2>Priority queue</h2>
-              <ol className="revision-priority-list">
-                {[
-                  ...latestQuestions.slice(0, 3).map(({ card, priority }) => ({
-                    id: card.id,
-                    type: "Question",
-                    label: card.promptText || card.chapterId,
-                    priority,
-                  })),
-                  ...latestFacts.slice(0, 3).map(({ card, priority }) => ({
-                    id: card.id,
-                    type: "Fact",
-                    label: card.promptText || card.chapterId,
-                    priority,
-                  })),
-                ]
-                  .sort((left, right) => right.priority - left.priority)
-                  .slice(0, 5)
-                  .map((item) => (
-                    <li key={item.id}>
-                      <span>{item.type} · {item.label}</span>
-                      <strong>{Math.round(item.priority)}</strong>
-                    </li>
-                  ))}
-              </ol>
+            <section className="revision-queue-panel" aria-labelledby="revision-queue-title">
+              <header className="revision-queue-heading">
+                <div>
+                  <p className="eyebrow">Your review bank</p>
+                  <h2 id="revision-queue-title">Next to revisit</h2>
+                </div>
+                <span>Tap a card for full details</span>
+              </header>
+              {latestQuestions.length > 0 && (
+                <section className="revision-queue-group" aria-labelledby="revision-question-queue-title">
+                  <header className="revision-queue-group-heading">
+                    <div>
+                      <h3 id="revision-question-queue-title">Questions</h3>
+                      <p>Practice cards · {latestQuestions.length} in queue</p>
+                    </div>
+                    <span className="revision-queue-type-icon" aria-hidden="true">Q</span>
+                  </header>
+                  <div className="revision-question-queue">
+                    {latestQuestions.slice(0, 4).map(({ card }, index) => (
+                      <QuestionQueueCard
+                        key={card.id}
+                        card={card}
+                        attempts={attempts}
+                        questionReviews={questionReviews}
+                        index={index}
+                        isSelected={selectedCard?.type === "question" && selectedCard.card.id === card.id}
+                        onOpen={() => setSelectedCard({ type: "question", card })}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+              {latestFacts.length > 0 && (
+                <section className="revision-queue-group" aria-labelledby="revision-fact-queue-title">
+                  <header className="revision-queue-group-heading">
+                    <div>
+                      <h3 id="revision-fact-queue-title">Facts to recall</h3>
+                      <p>Recall history and review timing · {latestFacts.length} in queue</p>
+                    </div>
+                    <span className="revision-queue-type-icon is-fact" aria-hidden="true">F</span>
+                  </header>
+                  <div className="revision-fact-queue">
+                    {latestFacts.slice(0, 4).map(({ card }) => (
+                      <FactQueueCard
+                        key={card.id}
+                        card={card}
+                        now={now}
+                        latestReview={factReviews
+                          .filter((review) => review.factId === card.id)
+                          .sort((left, right) => right.reviewedAt.localeCompare(left.reviewedAt))[0]}
+                        isSelected={selectedCard?.type === "fact" && selectedCard.card.id === card.id}
+                        onOpen={() => setSelectedCard({ type: "fact", card })}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
             </section>
           )}
         </>
+      )}
+      {createPortal(
+        <AnimatePresence initial={false}>
+          {selectedCard && (
+            <ExpandedRevisionCard
+              key={`${selectedCard.type}-${selectedCard.card.id}`}
+              selection={selectedCard}
+              attempts={attempts}
+              questionReviews={questionReviews}
+              factReviews={factReviews}
+              questions={questions}
+              facts={facts}
+              links={links}
+              now={now}
+              closeButtonRef={detailCloseButtonRef}
+              onConnectDrive={onConnectDrive}
+              onClose={() => setSelectedCard(null)}
+            />
+          )}
+        </AnimatePresence>,
+        document.body,
       )}
       <MainNavigation activeTab="revision" onNavigate={onNavigate} />
     </main>
