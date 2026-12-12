@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   getActiveStudyInterval,
   getLocalDateKey,
+  getRemainingScheduledMinutes,
   getPracticeTimelineSegments,
   getPracticeSessionEndAt,
   getScheduledAvailabilityMs,
@@ -166,16 +167,45 @@ describe("getPracticeTimelineSegments", () => {
     ]);
   });
 
-  it("excludes question-revision sessions", () => {
-    expect(
-      getPracticeTimelineSegments(intervals, [
-        {
-          sessionKind: "question_revision",
-          startedAt: iso(8),
-          endedAt: iso(9),
-        },
-      ]),
-    ).toEqual([]);
+  it("counts completed revision sessions inside scheduled intervals", () => {
+    const segments = getPracticeTimelineSegments(intervals, [
+      {
+        sessionKind: "question_revision",
+        startedAt: iso(8),
+        endedAt: iso(9),
+      },
+      {
+        sessionKind: "fact_revision",
+        startedAt: iso(9),
+        endedAt: iso(10),
+      },
+    ]);
+    expect(segments.map(({ intervalId, startAt, endAt }) => [
+      intervalId,
+      startAt,
+      endAt,
+    ])).toEqual([
+      ["morning", timestamp(8), timestamp(9)],
+      ["morning", timestamp(9), timestamp(10)],
+    ]);
+  });
+
+  it("uses only recorded activity segments for resumed fact sessions", () => {
+    const segments = getPracticeTimelineSegments(intervals, [
+      {
+        sessionKind: "fact_revision",
+        startedAt: iso(8),
+        endedAt: iso(11),
+        activitySegments: [
+          { startedAt: iso(8), endedAt: iso(8, 30) },
+          { startedAt: iso(10), endedAt: iso(10, 30) },
+        ],
+      },
+    ]);
+    expect(segments.map(({ startAt, endAt }) => [startAt, endAt])).toEqual([
+      [timestamp(8), timestamp(8, 30)],
+      [timestamp(10), timestamp(10, 30)],
+    ]);
   });
 
   it("ignores invalid or zero-length session timestamps", () => {
@@ -185,6 +215,13 @@ describe("getPracticeTimelineSegments", () => {
         { startedAt: iso(10), endedAt: iso(10) },
       ]),
     ).toEqual([]);
+  });
+});
+
+describe("getRemainingScheduledMinutes", () => {
+  it("sums the active remainder and all upcoming intervals", () => {
+    const dayIntervals = resolveDayIntervals(day, schedule, timestamp(8, 30));
+    expect(getRemainingScheduledMinutes(dayIntervals, timestamp(8, 30))).toBe(750);
   });
 });
 

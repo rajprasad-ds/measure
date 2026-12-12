@@ -22,9 +22,10 @@ export type ResolvedStudyInterval = StudyInterval & {
 };
 
 export type PracticeSessionTime = {
-  sessionKind?: "practice" | "question_revision";
+  sessionKind?: "practice" | "question_revision" | "fact_revision";
   startedAt: string;
   endedAt: string;
+  activitySegments?: Array<{ startedAt: string; endedAt: string }>;
 };
 
 export type PracticeTimelineSegment = {
@@ -171,12 +172,12 @@ export function getActiveStudyInterval(
 }
 
 /**
- * Maps committed normal-practice session timestamps onto the day's scheduled
+ * Maps committed study-session timestamps onto the day's scheduled
  * intervals. Each session produces its own clipped segment, so unused gaps
  * remain empty instead of being filled by a cumulative duration.
  *
  * Session rows are only created after feedback submission. Legacy rows without
- * sessionKind are treated as normal practice because question revision was
+ * sessionKind are treated as normal practice because revision sessions were
  * introduced after the original practice-only session format.
  */
 export function getPracticeTimelineSegments(
@@ -186,34 +187,33 @@ export function getPracticeTimelineSegments(
   const segments: PracticeTimelineSegment[] = [];
 
   for (const session of sessions) {
-    if (
-      session.sessionKind !== undefined &&
-      session.sessionKind !== "practice"
-    ) {
-      continue;
-    }
+    const activitySegments =
+      session.activitySegments?.length
+        ? session.activitySegments
+        : [{ startedAt: session.startedAt, endedAt: session.endedAt }];
+    for (const activitySegment of activitySegments) {
+      const sessionStartAt = Date.parse(activitySegment.startedAt);
+      const sessionEndAt = Date.parse(activitySegment.endedAt);
+      if (
+        !Number.isFinite(sessionStartAt) ||
+        !Number.isFinite(sessionEndAt) ||
+        sessionEndAt <= sessionStartAt
+      ) {
+        continue;
+      }
 
-    const sessionStartAt = Date.parse(session.startedAt);
-    const sessionEndAt = Date.parse(session.endedAt);
-    if (
-      !Number.isFinite(sessionStartAt) ||
-      !Number.isFinite(sessionEndAt) ||
-      sessionEndAt <= sessionStartAt
-    ) {
-      continue;
-    }
-
-    for (const interval of intervals) {
-      const startAt = Math.max(sessionStartAt, interval.startAt);
-      const endAt = Math.min(sessionEndAt, interval.endAt);
-      if (endAt > startAt) {
-        segments.push({
-          sessionStartAt,
-          sessionEndAt,
-          startAt,
-          endAt,
-          intervalId: interval.id,
-        });
+      for (const interval of intervals) {
+        const startAt = Math.max(sessionStartAt, interval.startAt);
+        const endAt = Math.min(sessionEndAt, interval.endAt);
+        if (endAt > startAt) {
+          segments.push({
+            sessionStartAt,
+            sessionEndAt,
+            startAt,
+            endAt,
+            intervalId: interval.id,
+          });
+        }
       }
     }
   }
@@ -222,6 +222,17 @@ export function getPracticeTimelineSegments(
     (left, right) =>
       left.startAt - right.startAt || left.endAt - right.endAt,
   );
+}
+
+export function getRemainingScheduledMinutes(
+  intervals: ResolvedStudyInterval[],
+  now: number,
+): number {
+  return intervals.reduce(
+    (total, interval) =>
+      total + Math.max(0, interval.endAt - Math.max(now, interval.startAt)),
+    0,
+  ) / 60_000;
 }
 
 /**

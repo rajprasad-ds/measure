@@ -132,16 +132,14 @@ Expected behavior:
 - If a question is linked to facts, a forgotten fact may raise the question's priority. Links are optional; the engine must work when no link exists.
 
 **Question revision lifecycle**
-- A question revision session cannot be paused and resumed.
-- The student can finish all selected questions or click **End session** early.
-- Either action opens the feedback screen.
-- The feedback screen shows **all selected questions**.
-- Questions with duration greater than zero receive the normal feedback flow.
-- Questions with zero duration are unattempted; they receive no feedback and their question metrics are not updated.
-- Feedback submission commits the session and eligible question updates.
-- Cancelling/leaving without submitting discards the session and causes no revision-metric or scheduling updates.
+- A question revision session cannot be resumed as a solving session after interruption. It proceeds to end feedback instead.
+- The student can finish the countdown or end early; both open feedback with every selected question.
+- Solutions remain hidden while solving. Time is tracked per question without practice-stopwatch controls.
+- Questions with duration greater than zero require an end outcome: **Right**, **Right-slow**, **Wrong**, or **Couldn't solve**. Zero-duration questions are unattempted and do not update question metrics.
+- On wrong/unsolved outcomes, the student may explicitly mark linked facts forgotten or add a new fact linked to the question. These changes commit atomically with the question feedback.
+- No question-review or scheduling change is committed until feedback is submitted.
 
-If a question was failed because a fact was forgotten, a linked fact can receive a priority increase when a link exists. Without a link, the question weakness is still recorded.
+The approved v1 formula, interval progression, priority coefficients, and cross-feedback rules are in [revsison_module_priority_formula.md](./revsison_module_priority_formula.md), which is the formula source of truth.
 
 ### 3.3 Fact revision
 
@@ -150,26 +148,17 @@ The system selects facts from the fact bank. The interaction is intentionally si
 1. Show the front/prompt.
 2. Student recalls mentally.
 3. Reveal the back/answer.
-4. Student reports one of:
-   - **Remembered**
-   - **Partially remembered**
-   - **Forgotten**
+4. Student rates recall with **Again**, **Hard**, **Good**, or **Easy**.
 
 No quiz formats or elaborate interaction types are wanted for this workflow.
 
-Expected scheduling behavior:
-- Successful recall should generally increase the next interval.
-- Partial recall should keep the next review relatively close (or increase it only modestly).
-- Forgotten facts should return to an early review interval.
-- Scheduling should consider past outcomes, elapsed time, and consecutive successful recalls.
-- Fact and question revision engines are distinct, but can influence each other through optional question–fact links.
-- The precise scheduler (for example, a Leitner-style system or FSRS-inspired approach), intervals, and formulas have **not** been finally approved.
+The approved v1 scheduling behavior is documented in [revsison_module_priority_formula.md](./revsison_module_priority_formula.md). In brief, fact reviews preserve all four ratings, use a separate interval and priority formula, and only the latest linked fact review influences question priority.
 
 **Fact revision lifecycle**
-- Fact sessions can be paused and resumed across study intervals.
-- Preserve the exact selected facts and current position when paused.
+- Fact sessions can be paused and resumed across study intervals and page visibility changes.
+- Preserve the selected facts, current position, and in-progress ratings when paused.
 - Only one session may be active at a time; a paused fact session retains that slot and must be resumed, completed, or discarded before another session starts.
-- If an unfinished fact session is still incomplete at the end of the day, discard it. Do not carry it forward as backlog.
+- If an unfinished fact session is still incomplete at the end of the local day, discard its active snapshot. Do not carry it forward as backlog.
 - Unsubmitted feedback means no session completion and no revision metrics/scheduling updates.
 
 ---
@@ -308,9 +297,9 @@ Metrics should help the student answer:
 
 ---
 
-## 8. Revision-selection algorithm: direction, not final formula
+## 8. Revision-selection algorithm: approved v1 formula
 
-Question and fact selection must eventually use explicit, testable rules rather than arbitrary/random selection.
+Question and fact selection use explicit, testable rules rather than arbitrary/random selection. The approved v1 formula, risk weights, intervals, and cross-feedback behavior are specified in [revsison_module_priority_formula.md](./revsison_module_priority_formula.md).
 
 Potential signals already discussed:
 - Previous outcomes and repeated failures.
@@ -330,18 +319,17 @@ Important constraints:
 - A question that has improved should not necessarily outrank one with an unresolved weakness.
 - Mastered material should receive occasional retention checks rather than being permanently removed.
 - If the bank is too small to fill the desired session, use lower-priority eligible material rather than arbitrarily leaving the session empty.
-- Each selected item should eventually have a short, truthful explanation of why it was selected.
-
-No final weights, score formula, scheduler, or interval table has been approved.
+- Each selected item has a short explanation based on its priority and review history.
+- All cards remain eligible; elapsed time and intervals affect priority, not eligibility.
+- The scoring and interval details in the linked formula document are approved for v1. Changes to them require an explicit product decision.
 
 ---
 
-## 9. Current GitHub implementation (reviewed 23 November 2026)
+## 9. Repository baseline and current implementation status
 
-### 9.1 Repository snapshot
+### 9.1 Repository baseline
 
-- Reviewed branch: `phase-1b-cards`.
-- Branch comparison against `main`: **2 commits ahead, 0 behind** at review time.
+- Revision implementation branch: `feature/revision-v1`, based on `phase-1`.
 - Stack from `package.json`/README: React 19, TypeScript, Vite, Dexie/IndexedDB, Supabase, PWA, Cloudflare Workers.
 - README describes the app as an offline-ready installable PWA for timed JEE practice sessions.
 - Current navigation component exposes three tabs: **Practice**, **Cards**, and **History**.
@@ -381,41 +369,41 @@ No final weights, score formula, scheduler, or interval table has been approved.
 | Dedicated Analytics section | Existing History tab and stored session data | No dedicated analytics information architecture or full analytics experience established |
 | Today's and cumulative achievement metrics | Raw sessions/attempts/reviews exist | Metrics and end-of-day aggregation/reconciliation are not established as the agreed product |
 | Combined streak + personal best | Current Home streak tracks per-subject practice targets; no combined practice/revision streak or personal best | The combined streak and personal-best requirement remains unimplemented |
-| Today's prepared revision-session list | No Today/revision-planning tab in current navigation | No generated session list or plan-refresh workflow |
-| Study intervals by weekday | No schedule model/UI identified in reviewed code | Needs new settings/data model and time-aware planning |
-| Revision-time allocation and question/fact split | Not identified in current implementation | Needs settings and planning logic |
-| User-triggered refresh based on remaining availability | No such workflow identified | Needs plan generation and refresh behavior |
-| Adaptive question revision | Question cards exist; no revision-session engine identified | Selection algorithm, session execution, feedback, scheduling updates are still needed |
-| Fact revision front/back workflow | Fact cards and review-record schema exist; no fact-revision screen identified | Session UI, pause/resume, feedback, and scheduler behavior are still needed |
-| Three fact outcomes | DB review outcome currently supports `recalled` / `forgot` | Needs a representation for **Partially remembered** and revised scheduling behavior |
-| Question revision early-end feedback rules | Existing feedback screen is built around timed practice attempts | Needs question-revision-specific behavior, including zero-duration unattempted questions |
-| Question revision cannot pause/resume | Generic active-session recovery exists for current practice workflow | Revision session lifecycle needs to be distinct; do not reuse practice recovery blindly |
-| Fact revision can pause/resume across intervals | Active-session persistence exists for current practice sessions | Needs fact-specific persistence semantics and end-of-day discard |
-| One active session at a time | Current app has a single active-session state for its current workflow | Need to extend/define this across the new session types |
+| Today's prepared revision-session list | `feature/revision-v1` adds an on-demand Revision tab and locally persisted daily plans | Verify planner behavior, session workflows, and device-local plan recovery before merge |
+| Study intervals by weekday | Weekly schedules and immutable daily snapshots are implemented in the base app | Revision availability reuses the current day's remaining scheduled intervals |
+| Revision-time allocation and question/fact split | Revision planning allocates 60% to questions and 40% to facts | Category shortages transfer time; cards are not repeated within a generated plan |
+| User-triggered refresh based on remaining availability | User requests a plan up to remaining Study Interval time | No automatic plan generation or missed-work backlog |
+| Adaptive question revision | Priority, timer, end feedback, and schedule updates are implemented on `feature/revision-v1` | Validate local transaction behavior and Supabase migration before merging |
+| Fact revision front/back workflow | Anki-like reveal/rating, pause/resume, and end-of-day discard are implemented on `feature/revision-v1` | Verify use across interval boundaries and account sync |
+| Fact review ratings | Four ratings: **Again**, **Hard**, **Good**, **Easy**; old binary outcomes remain readable | Existing unrated history remains unrated |
+| Question revision early-end feedback rules | End feedback shows every selected question; zero-time questions remain unattempted | No review or schedule update occurs for zero-time questions |
+| Question revision cannot pause/resume | Reload or interruption transitions question solving to end feedback | Submission remains required for durable review metrics |
+| Fact revision can pause/resume across intervals | Selected cards and current position persist locally; active time is stored as separate activity segments | Incomplete snapshots are discarded at the local day boundary |
+| One active session at a time | Revision start checks both active revision and practice snapshots; practice start checks active revision | Cross-tab race behavior remains a validation item |
 | Average time by subject/topic/difficulty analytics | README describes average time per question and attempt timing data | Detailed analytics views and comparisons are not established |
-| Explain why a question/fact was selected | No revision recommender in current app | Needs transparent scoring/explanation model |
+| Explain why a question/fact was selected | The v1 planner shows priority and history/interval context | Refine the reason text based on user feedback |
 
 ### 9.4 Important existing behavior that conflicts with or must be reconciled against the new direction
 
 The current README states that an in-progress session and feedback are saved locally, and after reload/reopen the app offers **Resume session** or **Discard session**. The current recovery screen is part of the practice-session workflow.
 
-The new product discussion makes the session types different:
+The session types have different lifecycles:
 - Fact revision may be paused/resumed.
 - Question revision cannot be paused/resumed.
 - A session is committed only when feedback is submitted.
 - Question revision has a special early-end feedback screen containing every selected question; zero-duration items are unattempted and must not update question metrics.
 
-The existing generic practice-session recovery must therefore not be treated as the final lifecycle design for all session types. The normal-practice interruption policy is now decided in Section 4: unexpected closure sends the student to recoverable feedback, not back to question-solving; closed-app downtime is excluded from practice duration.
+Practice recovery remains practice-specific. Revision has its own lifecycle: a question revision interruption transitions to feedback, while a fact revision can resume its saved position and ratings during the same local day.
 
-The current fact-review database outcome is binary (`recalled` / `forgot`), whereas the agreed fact feedback has three outcomes. This requires a schema/domain update, not just a UI label change.
+Fact review history retains the legacy binary `outcome` for compatibility and adds optional four-value ratings for new revision reviews.
 
-The current navigation has no separate Home and Analytics destinations. The product's new information architecture must be designed before UI implementation is started.
+The existing Home dashboard is intentional and remains unchanged structurally. A separate Analytics information architecture, combined streak, and personal-best metrics are not part of revision v1.
 
 ### 9.5 Existing documentation is not the final source of truth
 
 The repository's `v2-implementation plan .md` contains earlier decisions and planned phases. Some of those assumptions have now been refined or superseded by this discussion—for example, generic session recovery, the earlier Today flow, and the old fact-review outcome model.
 
-Treat this document as the current product-understanding snapshot. Before implementation, reconcile the older plan with the product decisions here rather than blindly following outdated assumptions.
+Treat this document and the linked approved formula as the current product-understanding snapshot. Reconcile older plans with these decisions rather than blindly following outdated assumptions.
 
 ---
 
@@ -462,16 +450,9 @@ These are intentionally not guessed:
 
 The repository has a meaningful foundation: normal practice timing and feedback, card storage, optional question–fact links, offline-first persistence, cloud sync, and image handling are already present.
 
-However, the central adaptive-revision product is **not yet implemented**. The largest missing pieces are:
-1. New application information architecture (Home and Analytics).
-2. Weekly study schedule and revision allocation.
-3. Time-aware daily plan generation and user-triggered refresh.
-4. Question revision engine and its distinct lifecycle.
-5. Fact revision UI, three-state feedback, and scheduler.
-6. Explainable selection/prioritization logic.
-7. Achievement/streak/analytics definitions and presentation.
+The approved v1 adaptive-revision implementation is being built on the isolated `feature/revision-v1` branch from `phase-1`. It includes priority formulas, the on-demand planner, question/fact workflows, local scheduling records, and a Supabase migration. This is not yet a production release: targeted and full validation, cross-tab behavior, migration review, and user acceptance remain before merge.
 
-The next step is product/UI discussion, not immediate coding. Once the top-level structure and each screen's responsibilities are agreed, the product requirements and implementation plan can be reconciled with the current branch before work begins.
+The intentional Home dashboard remains the existing practice-oriented design. Question revision is included in total question count, recent average time, and recent accuracy; syllabus coverage and practice streak remain practice-only. Fact revision has a separate session-history record.
 
 
 ---
@@ -523,24 +504,24 @@ Do not assume a field exists just because the UI displays it, or that it is dura
 
 **Step 1 exit criteria:** the normal practice workflow is usable end to end; question/fact capture and linking work; text, metadata, and images are reliably stored and synchronized; and a documented data audit confirms that the stored data is sufficient for the planned revision engine—or lists the specific remaining gaps that must be closed before Step 2.
 
-### Step 2 — Build the adaptive revision planner and its workflows
+### Step 2 — Build and verify the adaptive revision planner and its workflows
 
-Only after Step 1's exit criteria are met should implementation move to the revision system:
+The question-practice and card-capture foundation is implemented on the production branch. Revision is being built separately on `feature/revision-v1`, with the user's explicit merge sequence: review/merge this branch into `phase-1`, then merge `phase-1` into `main`.
 
-- Study availability and weekly intervals.
-- Revision allocation and question/fact split.
-- Time-aware daily session preparation and user-triggered refresh.
-- Adaptive question selection and question-revision lifecycle.
-- Fact front/back revision and three-outcome feedback.
-- Spaced scheduling and cross-influence through optional links.
-- Explainable prioritization.
-- Home progress metrics, combined streak, and Analytics.
+The v1 revision scope is:
 
-The detailed UI/UX design should still proceed layer by layer, but it must respect this delivery order. Product discovery can define the eventual Home and Analytics structure now; implementation priority remains Step 1 first.
+- Generate a plan only when requested, capped at remaining scheduled Study Interval time.
+- Allocate 60% to question revision and 40% to facts; transfer unused category time and prepare separate sessions of up to 30 minutes.
+- Use the approved priority formulas and intervals in [revsison_module_priority_formula.md](./revsison_module_priority_formula.md).
+- Keep question solving and fact recall as distinct workflows and records.
+- Sync committed question reviews, fact reviews, card scheduling fields, and session history through Supabase; migration is reviewed and applied by the owner separately.
+- Include question revision in the agreed Home question count/time/accuracy metrics while keeping coverage and practice streak practice-only.
+
+Combined streaks, personal bests, a new Analytics information architecture, and unapproved scoring/formula changes remain out of scope.
 
 ### Practical rule for future development
 
-Before implementing any Step 2 feature, ask: **Does Step 1 already capture the raw, trustworthy data this feature will need?** If not, close that data-capture/persistence gap first. The revision planner should not be blocked later by missing historical data that could have been captured during normal practice.
+Before merging a Step 2 change, verify that it preserves raw practice history and commits revision evidence atomically. Do not invent historical ratings or rewrite existing practice attempts.
 
 
 ---

@@ -88,14 +88,15 @@ describe("getRecentAccuracy", () => {
     expect(result.value).toBe(70);
   });
 
-  it("excludes revision sessions, future sessions, and sessions older than 7 days", () => {
+  it("includes question revision, excludes fact revision, future and old sessions", () => {
     const result = getRecentAccuracy([
-      session({ id: "revision", sessionKind: "question_revision", rightCount: 10 }),
+      session({ id: "question-revision", sessionKind: "question_revision", rightCount: 10 }),
+      session({ id: "fact-revision", sessionKind: "fact_revision", rightCount: 10 }),
       session({ id: "future", rightCount: 10, endedAt: atDaysAgo(-1) }),
       session({ id: "old", rightCount: 10, endedAt: atDaysAgo(8) }),
     ], now);
-    expect(result.value).toBeNull();
-    expect(result.totalAttempts).toBe(0);
+    expect(result.value).toBe(100);
+    expect(result.totalAttempts).toBe(10);
   });
 
   it("returns null for zero attempts and flags fewer than 15 attempts", () => {
@@ -127,13 +128,14 @@ describe("getRecentAvgTimePerQuestion", () => {
     expect(result.value).toBe(600);
   });
 
-  it("ignores zero-timed-question sessions and revision sessions", () => {
+  it("ignores zero-timed-question sessions and counts only question revisions", () => {
     const result = getRecentAvgTimePerQuestion([
       session({ id: "zero", timedQuestionCount: 0, activeTimeMs: 999_000 }),
-      session({ id: "revision", sessionKind: "question_revision", timedQuestionCount: 5, activeTimeMs: 500_000 }),
+      session({ id: "question-revision", sessionKind: "question_revision", timedQuestionCount: 5, activeTimeMs: 500_000 }),
+      session({ id: "fact-revision", sessionKind: "fact_revision", timedQuestionCount: 5, activeTimeMs: 500_000 }),
     ], now);
-    expect(result.value).toBeNull();
-    expect(result.totalTimedQuestions).toBe(0);
+    expect(result.value).toBe(100);
+    expect(result.totalTimedQuestions).toBe(5);
   });
 });
 

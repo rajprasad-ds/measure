@@ -210,7 +210,6 @@ export default function StudyIntervalPanel({ userId, sessions }: Props) {
   );
   const todaySessions = useMemo(
     () => sessions.filter((record) => {
-      if (record.sessionKind === "question_revision") return false;
       return new Date(record.startedAt).toDateString() === today.toDateString() ||
         new Date(record.endedAt).toDateString() === today.toDateString();
     }),

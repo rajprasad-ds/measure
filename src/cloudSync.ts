@@ -13,6 +13,7 @@ import type {
   QuestionCard,
   QuestionFactLink,
 } from "./features/cards/types";
+import type { QuestionReviewRecord } from "./features/revision/types";
 import { supabase } from "./supabase";
 import { syncStudySchedule } from "./features/study-interval/studyIntervalRepository";
 import { getChapter, getSubject } from "./syllabus";
@@ -30,10 +31,11 @@ type CloudSession = {
   syllabus_exam: string | null;
   started_at: string;
   ended_at: string;
+  activity_segments: Array<{ started_at: string; ended_at: string }> | null;
   feedback_submitted_at: string | null;
   planned_duration_minutes: number;
   status: "completed" | "ended_early";
-  session_kind: "practice" | "question_revision";
+  session_kind: "practice" | "question_revision" | "fact_revision";
   right_count: number;
   wrong_count: number;
   couldnt_solve_count: number;
@@ -87,6 +89,8 @@ type CloudQuestion = {
   last_seen_at: string | null;
   priority_boost: number;
   boost_updated_at: string | null;
+  revision_interval_days: number | string | null;
+  revision_last_reviewed_at: string | null;
   created_from_attempt_id: string | null;
   created_at: string;
   updated_at: string;
@@ -110,6 +114,7 @@ type CloudFactCard = {
   reps: number;
   lapses: number;
   last_reviewed_at: string | null;
+  revision_interval_days: number | string | null;
   created_from_attempt_id: string | null;
   created_at: string;
   updated_at: string;
@@ -135,6 +140,23 @@ type CloudFactReview = {
   stage_after: number;
   source: FactReviewRecord["source"];
   attempt_id: string | null;
+  rating: FactReviewRecord["rating"] | null;
+  interval_days_before: number | string | null;
+  interval_days_after: number | string | null;
+  session_id: string | null;
+  question_review_id: string | null;
+  updated_at: string;
+};
+
+type CloudQuestionReview = {
+  id: string;
+  user_id: string;
+  question_id: string;
+  session_id: string;
+  reviewed_at: string;
+  result: QuestionReviewRecord["result"];
+  time_ms: number | string | null;
+  forgotten_fact_ids: string[];
   updated_at: string;
 };
 
@@ -226,6 +248,7 @@ type CloudCardTable =
   | "fact_cards"
   | "question_fact_links"
   | "fact_reviews"
+  | "question_reviews"
   | "images";
 
 function requireSupabase() {
@@ -291,6 +314,10 @@ function toCloudSession(
     syllabus_exam: record.syllabusExam ?? null,
     started_at: record.startedAt,
     ended_at: record.endedAt,
+    activity_segments: (record.activitySegments ?? []).map((segment) => ({
+      started_at: segment.startedAt,
+      ended_at: segment.endedAt,
+    })),
     feedback_submitted_at: record.feedbackSubmittedAt ?? null,
     planned_duration_minutes: record.plannedDurationMinutes,
     status: record.status,
@@ -342,6 +369,14 @@ function fromCloudSession(
     syllabusExam: row.syllabus_exam ?? undefined,
     startedAt: row.started_at,
     endedAt: row.ended_at,
+    ...(row.activity_segments?.length
+      ? {
+          activitySegments: row.activity_segments.map((segment) => ({
+            startedAt: segment.started_at,
+            endedAt: segment.ended_at,
+          })),
+        }
+      : {}),
     ...(row.feedback_submitted_at ? { feedbackSubmittedAt: row.feedback_submitted_at } : {}),
     plannedDurationMinutes: row.planned_duration_minutes,
     status: row.status,
@@ -424,6 +459,8 @@ function toCloudQuestion(card: QuestionCard) {
     last_seen_at: card.lastSeenAt ?? null,
     priority_boost: card.priorityBoost,
     boost_updated_at: card.boostUpdatedAt ?? null,
+    revision_interval_days: card.revisionIntervalDays ?? null,
+    revision_last_reviewed_at: card.revisionLastReviewedAt ?? null,
     created_from_attempt_id: card.createdFromAttemptId ?? null,
     created_at: card.createdAt,
     updated_at: card.updatedAt,
@@ -456,6 +493,12 @@ function fromCloudQuestion(row: CloudQuestion): QuestionCard {
     ...(row.last_seen_at ? { lastSeenAt: row.last_seen_at } : {}),
     priorityBoost: row.priority_boost,
     ...(row.boost_updated_at ? { boostUpdatedAt: row.boost_updated_at } : {}),
+    ...(row.revision_interval_days !== null
+      ? { revisionIntervalDays: Number(row.revision_interval_days) }
+      : {}),
+    ...(row.revision_last_reviewed_at
+      ? { revisionLastReviewedAt: row.revision_last_reviewed_at }
+      : {}),
     ...(row.created_from_attempt_id
       ? { createdFromAttemptId: row.created_from_attempt_id }
       : {}),
@@ -482,6 +525,7 @@ function toCloudFactCard(card: FactCard) {
     reps: card.reps,
     lapses: card.lapses,
     last_reviewed_at: card.lastReviewedAt ?? null,
+    revision_interval_days: card.revisionIntervalDays ?? null,
     created_from_attempt_id: card.createdFromAttemptId ?? null,
     created_at: card.createdAt,
     updated_at: card.updatedAt,
@@ -508,6 +552,9 @@ function fromCloudFactCard(row: CloudFactCard): FactCard {
     reps: row.reps,
     lapses: row.lapses,
     ...(row.last_reviewed_at ? { lastReviewedAt: row.last_reviewed_at } : {}),
+    ...(row.revision_interval_days !== null
+      ? { revisionIntervalDays: Number(row.revision_interval_days) }
+      : {}),
     ...(row.created_from_attempt_id
       ? { createdFromAttemptId: row.created_from_attempt_id }
       : {}),
@@ -551,6 +598,11 @@ function toCloudFactReview(review: FactReviewRecord) {
     stage_after: review.stageAfter,
     source: review.source,
     attempt_id: review.attemptId ?? null,
+    rating: review.rating ?? null,
+    interval_days_before: review.intervalDaysBefore ?? null,
+    interval_days_after: review.intervalDaysAfter ?? null,
+    session_id: review.sessionId ?? null,
+    question_review_id: review.questionReviewId ?? null,
     updated_at: review.updatedAt,
   };
 }
@@ -567,6 +619,46 @@ function fromCloudFactReview(row: CloudFactReview): FactReviewRecord {
     stageAfter: row.stage_after,
     source: row.source,
     ...(row.attempt_id ? { attemptId: row.attempt_id } : {}),
+    ...(row.rating ? { rating: row.rating } : {}),
+    intervalDaysBefore:
+      row.interval_days_before === null
+        ? null
+        : Number(row.interval_days_before),
+    ...(row.interval_days_after !== null
+      ? { intervalDaysAfter: Number(row.interval_days_after) }
+      : {}),
+    ...(row.session_id ? { sessionId: row.session_id } : {}),
+    ...(row.question_review_id
+      ? { questionReviewId: row.question_review_id }
+      : {}),
+    updatedAt: row.updated_at,
+  };
+}
+
+function toCloudQuestionReview(review: QuestionReviewRecord) {
+  return {
+    id: review.id,
+    question_id: review.questionId,
+    session_id: review.sessionId,
+    reviewed_at: review.reviewedAt,
+    result: review.result,
+    time_ms: review.timeMs,
+    forgotten_fact_ids: review.forgottenFactIds,
+    updated_at: review.updatedAt,
+  };
+}
+
+function fromCloudQuestionReview(row: CloudQuestionReview): QuestionReviewRecord {
+  return {
+    id: row.id,
+    ownerUserId: row.user_id,
+    syncStatus: "synced",
+    questionId: row.question_id,
+    sessionId: row.session_id,
+    reviewedAt: row.reviewed_at,
+    result: row.result,
+    timeMs: row.time_ms === null ? null : Number(row.time_ms),
+    forgottenFactIds: row.forgotten_fact_ids ?? [],
     updatedAt: row.updated_at,
   };
 }
@@ -591,11 +683,10 @@ async function syncPendingCards(
   unresolvedImageIds: Set<string>,
   onFactCardProgress?: (card: FactCard, status: "syncing" | "synced") => void,
 ) {
-  const [questions, facts, links, reviews] = await Promise.all([
+  const [questions, facts, links] = await Promise.all([
     database.questions.where("ownerUserId").equals(userId).toArray(),
     database.factCards.where("ownerUserId").equals(userId).toArray(),
     database.questionFactLinks.where("ownerUserId").equals(userId).toArray(),
-    database.factReviews.where("ownerUserId").equals(userId).toArray(),
   ]);
   const client = requireSupabase();
   // A card may sync only after every image row it references exists in cloud.
@@ -712,27 +803,6 @@ async function syncPendingCards(
               current.syncStatus = "synced";
             }
           }),
-      ),
-    );
-  }
-  const pendingReviews = reviews.filter(
-    (row) => row.syncStatus !== "synced" && syncedFactIds.has(row.factId),
-  );
-  for (const batchStart of Array.from(
-    { length: Math.ceil(pendingReviews.length / 100) },
-    (_, index) => index * 100,
-  )) {
-    const pending = pendingReviews.slice(batchStart, batchStart + 100);
-    const { error } = await client.from("fact_reviews").upsert(
-      pending.map((row) => ({ ...toCloudFactReview(row), user_id: userId })),
-      { onConflict: "id" },
-    );
-    if (error) throw new Error(`Could not sync fact reviews: ${error.message}`);
-    await Promise.all(
-      pending.map((row) =>
-        database.factReviews.where("id").equals(row.id).modify((current) => {
-          if (current.updatedAt === row.updatedAt) current.syncStatus = "synced";
-        }),
       ),
     );
   }
@@ -883,6 +953,21 @@ export async function syncAccountSessions(
     if (error) {
       throw new Error(`Could not sync a session: ${error.message}`);
     }
+    if (record.activitySegments?.length) {
+      const { error: segmentsError } = await client
+        .from("sessions")
+        .update({
+          activity_segments: record.activitySegments.map((segment) => ({
+            started_at: segment.startedAt,
+            ended_at: segment.endedAt,
+          })),
+        })
+        .eq("id", record.id)
+        .eq("user_id", user.id);
+      if (segmentsError) {
+        throw new Error(`Could not sync revision activity intervals: ${segmentsError.message}`);
+      }
+    }
     if (record.feedbackSubmittedAt) {
       const { error: timestampError } = await client.from("sessions")
         .update({ feedback_submitted_at: record.feedbackSubmittedAt })
@@ -892,6 +977,79 @@ export async function syncAccountSessions(
     }
     await database.sessions.update(record.id, { syncStatus: "synced" });
     onSessionProgress?.({ ...record, syncStatus: "synced" }, "synced");
+  }
+
+  const [ownedQuestions, ownedFacts, ownedSessions, ownedQuestionReviews] =
+    await Promise.all([
+      database.questions.where("ownerUserId").equals(user.id).toArray(),
+      database.factCards.where("ownerUserId").equals(user.id).toArray(),
+      database.sessions.where("ownerUserId").equals(user.id).toArray(),
+      database.questionReviews.where("ownerUserId").equals(user.id).toArray(),
+    ]);
+  const syncedQuestionIds = new Set(
+    ownedQuestions.filter((row) => row.syncStatus === "synced").map((row) => row.id),
+  );
+  const syncedFactIds = new Set(
+    ownedFacts.filter((row) => row.syncStatus === "synced").map((row) => row.id),
+  );
+  const syncedSessionIds = new Set(
+    ownedSessions.filter((row) => row.syncStatus === "synced").map((row) => row.id),
+  );
+  const syncedQuestionReviewIds = new Set(
+    ownedQuestionReviews
+      .filter((row) => row.syncStatus === "synced")
+      .map((row) => row.id),
+  );
+  const pendingQuestionReviews = ownedQuestionReviews.filter(
+    (row) =>
+      row.syncStatus !== "synced" &&
+      syncedQuestionIds.has(row.questionId) &&
+      syncedSessionIds.has(row.sessionId),
+  );
+  for (let offset = 0; offset < pendingQuestionReviews.length; offset += 100) {
+    const batch = pendingQuestionReviews.slice(offset, offset + 100);
+    const { error } = await client.from("question_reviews").upsert(
+      batch.map((row) => ({ ...toCloudQuestionReview(row), user_id: user.id })),
+      { onConflict: "id" },
+    );
+    if (error) {
+      throw new Error(`Could not sync question revision reviews: ${error.message}`);
+    }
+    await Promise.all(
+      batch.map((row) =>
+        database.questionReviews.where("id").equals(row.id).modify((current) => {
+          if (current.updatedAt === row.updatedAt) current.syncStatus = "synced";
+        }),
+      ),
+    );
+    batch.forEach((row) => syncedQuestionReviewIds.add(row.id));
+  }
+
+  const ownedFactReviews = await database.factReviews
+    .where("ownerUserId")
+    .equals(user.id)
+    .toArray();
+  const pendingFactReviews = ownedFactReviews.filter(
+    (row) =>
+      row.syncStatus !== "synced" &&
+      syncedFactIds.has(row.factId) &&
+      (!row.sessionId || syncedSessionIds.has(row.sessionId)) &&
+      (!row.questionReviewId || syncedQuestionReviewIds.has(row.questionReviewId)),
+  );
+  for (let offset = 0; offset < pendingFactReviews.length; offset += 100) {
+    const batch = pendingFactReviews.slice(offset, offset + 100);
+    const { error } = await client.from("fact_reviews").upsert(
+      batch.map((row) => ({ ...toCloudFactReview(row), user_id: user.id })),
+      { onConflict: "id" },
+    );
+    if (error) throw new Error(`Could not sync fact reviews: ${error.message}`);
+    await Promise.all(
+      batch.map((row) =>
+        database.factReviews.where("id").equals(row.id).modify((current) => {
+          if (current.updatedAt === row.updatedAt) current.syncStatus = "synced";
+        }),
+      ),
+    );
   }
 
   const allPendingAttempts = await database.attempts
@@ -932,7 +1090,7 @@ export async function syncAccountSessions(
   const { data: sessionData, error: sessionError } = await client
     .from("sessions")
     .select(
-      "id,user_id,subject_id,subject_name,chapter_id,chapter_name,selected_chapters,syllabus_exam,started_at,ended_at,feedback_submitted_at,planned_duration_minutes,status,session_kind,right_count,wrong_count,couldnt_solve_count,timed_question_count,active_time_ms,avg_time_per_question_ms",
+      "id,user_id,subject_id,subject_name,chapter_id,chapter_name,selected_chapters,syllabus_exam,started_at,ended_at,activity_segments,feedback_submitted_at,planned_duration_minutes,status,session_kind,right_count,wrong_count,couldnt_solve_count,timed_question_count,active_time_ms,avg_time_per_question_ms",
     )
     .eq("user_id", user.id)
     .order("started_at", { ascending: false })
@@ -979,17 +1137,20 @@ export async function syncAccountSessions(
     });
   }
 
-  const [questionRows, factRows, linkRows, reviewRows] = await Promise.all([
+  const [questionRows, factRows, linkRows, reviewRows, questionReviewRows] =
+    await Promise.all([
     pullCardRows<CloudQuestion>("questions", user.id),
     pullCardRows<CloudFactCard>("fact_cards", user.id),
     pullCardRows<CloudQuestionFactLink>("question_fact_links", user.id),
     pullCardRows<CloudFactReview>("fact_reviews", user.id),
+    pullCardRows<CloudQuestionReview>("question_reviews", user.id),
   ]);
 
   const pulledQuestions = questionRows.map(fromCloudQuestion);
   const pulledFacts = factRows.map(fromCloudFactCard);
   const pulledLinks = linkRows.map(fromCloudQuestionFactLink);
   const pulledReviews = reviewRows.map(fromCloudFactReview);
+  const pulledQuestionReviews = questionReviewRows.map(fromCloudQuestionReview);
   await Promise.all([
     database.transaction("rw", database.questions, async () => {
       const localRows = await database.questions.bulkGet(
@@ -1060,6 +1221,17 @@ export async function syncAccountSessions(
         ),
       );
     }),
+    database.transaction("rw", database.questionReviews, async () => {
+      const localRows = await database.questionReviews.bulkGet(
+        pulledQuestionReviews.map((row) => row.id),
+      );
+      await database.questionReviews.bulkPut(
+        pulledQuestionReviews.filter(
+          (_, index) =>
+            !localRows[index] || localRows[index].syncStatus === "synced",
+        ),
+      );
+    }),
   ]);
 
   const cloudImages = await pullCardRows<CloudImage>("images", user.id);
@@ -1107,6 +1279,7 @@ export async function assignLocalSessionsToUser(userId: string) {
       database.factCards,
       database.questionFactLinks,
       database.factReviews,
+      database.questionReviews,
       database.localImages,
     ],
     async () => {
@@ -1141,6 +1314,12 @@ export async function assignLocalSessionsToUser(userId: string) {
         }
       });
       await database.factReviews.toCollection().modify((review) => {
+        if (!review.ownerUserId) {
+          review.ownerUserId = userId;
+          review.syncStatus = "pending";
+        }
+      });
+      await database.questionReviews.toCollection().modify((review) => {
         if (!review.ownerUserId) {
           review.ownerUserId = userId;
           review.syncStatus = "pending";

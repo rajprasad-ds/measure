@@ -41,6 +41,11 @@ import type {
   QuestionCard,
   QuestionFactLink,
 } from "./features/cards/types";
+import type {
+  ActiveRevisionSnapshot,
+  QuestionReviewRecord,
+  RevisionPlanRecord,
+} from "./features/revision/types";
 
 export type AttemptRecord = {
   id: string;
@@ -64,7 +69,7 @@ export type SessionRecord = {
   id: string;
   ownerUserId?: string;
   syncStatus?: "local" | "pending" | "synced";
-  sessionKind?: "practice" | "question_revision";
+  sessionKind?: "practice" | "question_revision" | "fact_revision";
   subject: string;
   subjectId?: string;
   subjectIds?: string[];
@@ -76,6 +81,7 @@ export type SessionRecord = {
   endedAt: string;
   /** Set when the complete feedback transaction is committed locally. */
   feedbackSubmittedAt?: string;
+  activitySegments?: Array<{ startedAt: string; endedAt: string }>;
   plannedDurationMinutes: number;
   status: "completed" | "ended_early";
   rightCount: number;
@@ -117,6 +123,9 @@ class PracticeDatabase extends Dexie {
   factCards!: EntityTable<FactCard, "id">;
   questionFactLinks!: Table<QuestionFactLink, [string, string]>;
   factReviews!: EntityTable<FactReviewRecord, "id">;
+  questionReviews!: EntityTable<QuestionReviewRecord, "id">;
+  revisionPlans!: EntityTable<RevisionPlanRecord, "id">;
+  activeRevision!: EntityTable<ActiveRevisionSnapshot, "ownerUserId">;
   localImages!: EntityTable<LocalImageRecord, "id">;
   localImageBlobs!: EntityTable<{ id: string; blob: Blob }, "id">;
   weeklySchedules!: EntityTable<WeeklyStudyScheduleRecord, "id">;
@@ -380,6 +389,47 @@ class PracticeDatabase extends Dexie {
         await transaction.table("pendingFeedback").toCollection().modify(migrateSelectedChapters);
       });
 
+    this.version(14)
+      .stores({
+      sessions:
+        "&id, endedAt, subject, chapter, subjectId, chapterId, ownerUserId, syncStatus, sessionKind",
+      activeSession: "&id",
+      pendingFeedback: "&id, ownerUserId, deadlineAt, savedAt",
+      attempts:
+        "&id, sessionId, subjectId, chapterId, questionId, result, cause, ownerUserId, syncStatus, updatedAt, *topicIds",
+      questions:
+        "&id, ownerUserId, syncStatus, subjectId, chapterId, updatedAt, createdFromAttemptId, *topicIds",
+      factCards:
+        "&id, ownerUserId, syncStatus, subjectId, chapterId, kind, dueAt, updatedAt, createdFromAttemptId, *topicIds",
+      questionFactLinks:
+        "&[questionId+factId], questionId, factId, ownerUserId, syncStatus, updatedAt, deletedAt",
+      factReviews:
+        "&id, ownerUserId, syncStatus, factId, reviewedAt, updatedAt",
+      questionReviews:
+        "&id, ownerUserId, syncStatus, questionId, sessionId, reviewedAt, updatedAt",
+      revisionPlans: "&id, ownerUserId, dateKey, generatedAt",
+      activeRevision: "&ownerUserId",
+      localImages:
+        "&id, status, syncStatus, ownerUserId, remoteId, createdAt",
+      localImageBlobs: "&id",
+      meta: "&id",
+      weeklySchedules: "&id, ownerUserId, updatedAt, syncStatus",
+      studyDaySnapshots: "&id, ownerUserId, dateKey, [ownerUserId+dateKey]",
+      chapterThresholds: "&id, ownerUserId, chapterId, syncStatus, updatedAt",
+      })
+      .upgrade(async (transaction) => {
+        await transaction.table("factCards").toCollection().modify((row) => {
+          const fact = row as FactCard;
+          if (fact.revisionIntervalDays && fact.revisionIntervalDays > 0) return;
+          const derived =
+            fact.lastReviewedAt
+              ? (Date.parse(fact.dueAt) - Date.parse(fact.lastReviewedAt)) /
+                (24 * 60 * 60 * 1000)
+              : Number.NaN;
+          fact.revisionIntervalDays =
+            Number.isFinite(derived) && derived > 0 ? derived : 2;
+        });
+      });
   }
 }
 

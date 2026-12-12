@@ -98,6 +98,10 @@ function isPracticeSession(session: SessionRecord): boolean {
   return session.sessionKind === undefined || session.sessionKind === "practice";
 }
 
+function contributesQuestionMetrics(session: SessionRecord): boolean {
+  return isPracticeSession(session) || session.sessionKind === "question_revision";
+}
+
 function isInRecentWindow(session: SessionRecord, now: number): boolean {
   const endedAt = Date.parse(session.endedAt);
   return Number.isFinite(endedAt) &&
@@ -118,7 +122,7 @@ export function getRecentAccuracy(
   let totalAttempts = 0;
 
   for (const session of sessions) {
-    if (!isPracticeSession(session) || !isInRecentWindow(session, now)) continue;
+    if (!contributesQuestionMetrics(session) || !isInRecentWindow(session, now)) continue;
 
     const right = Math.max(0, session.rightCount);
     const wrong = Math.max(0, session.wrongCount);
@@ -159,7 +163,7 @@ export function getRecentAvgTimePerQuestion(
   let totalTimedQuestions = 0;
 
   for (const session of sessions) {
-    if (!isPracticeSession(session) || !isInRecentWindow(session, now)) continue;
+    if (!contributesQuestionMetrics(session) || !isInRecentWindow(session, now)) continue;
 
     const timedQuestionCount = Math.max(0, session.timedQuestionCount ?? 0);
     if (timedQuestionCount === 0) continue;

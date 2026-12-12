@@ -8,6 +8,7 @@ import {
   type StudyDaySnapshotRecord,
   type PendingFeedbackRecord,
 } from "./database";
+import type { QuestionReviewRecord } from "./features/revision/types";
 import type {
   FactCard,
   FactCardInput,
@@ -85,7 +86,10 @@ import MainNavigation from "./features/navigation/MainNavigation";
 import SyncScreen from "./features/sync/SyncScreen";
 import StudyIntervalPanel from "./features/study-interval/StudyIntervalPanel";
 import StatSection from "./features/home/StatSection";
-import { getActiveStudyInterval, getPracticeSessionEndAt, resolveDayIntervals } from "./features/study-interval/studyInterval";
+import RevisionScreen from "./features/revision/RevisionScreen";
+import { loadActiveRevision } from "./features/revision/revisionRepository";
+import { getLocalDateKey } from "./lib/homeStats";
+import { getActiveStudyInterval, getPracticeSessionEndAt, getRemainingScheduledMinutes, resolveDayIntervals } from "./features/study-interval/studyInterval";
 import { getOrCreateStudyDaySnapshot, syncStudySchedule } from "./features/study-interval/studyIntervalRepository";
 import { getFeedbackDeadlineAt, isFeedbackExpired } from "./features/study-interval/feedbackDeadline";
 import TabScreenTransition from "./design-system/TabScreenTransition";
@@ -99,7 +103,7 @@ function activeSessionId(ownerUserId: string): string {
 }
 
 function App() {
-  const [activeTab, setActiveTab] = useState<"practice" | "cards" | "history" | "sync" | "pending-feedback">(
+  const [activeTab, setActiveTab] = useState<"practice" | "revision" | "cards" | "history" | "sync" | "pending-feedback">(
     "practice",
   );
   const [setup, setSetup] = useState<SessionSetup>({
@@ -124,6 +128,7 @@ function App() {
   const [factCards, setFactCards] = useState<FactCard[]>([]);
   const [questionFactLinks, setQuestionFactLinks] = useState<QuestionFactLink[]>([]);
   const [factReviews, setFactReviews] = useState<FactReviewRecord[]>([]);
+  const [questionReviews, setQuestionReviews] = useState<QuestionReviewRecord[]>([]);
   const [attemptRecords, setAttemptRecords] = useState<AttemptRecord[]>([]);
   const [isLoadingSessions, setIsLoadingSessions] = useState(true);
   const [isSavingSession, setIsSavingSession] = useState(false);
@@ -222,12 +227,13 @@ function App() {
   }, [authUser?.id]);
 
   async function refreshCardData(expectedVersion?: number) {
-    const [questions, facts, links, attempts, reviews] = await Promise.all([
+    const [questions, facts, links, attempts, reviews, revisionReviews] = await Promise.all([
       database.questions.toArray(),
       database.factCards.toArray(),
       database.questionFactLinks.toArray(),
       database.attempts.toArray(),
       database.factReviews.toArray(),
+      database.questionReviews.toArray(),
     ]);
     if (
       expectedVersion !== undefined &&
@@ -244,6 +250,9 @@ function App() {
     setQuestionFactLinks(links.filter((link) => belongsToCurrentAccount(link.ownerUserId)));
     setAttemptRecords(attempts.filter((attempt) => belongsToCurrentAccount(attempt.ownerUserId)));
     setFactReviews(reviews.filter((review) => belongsToCurrentAccount(review.ownerUserId)));
+    setQuestionReviews(
+      revisionReviews.filter((review) => belongsToCurrentAccount(review.ownerUserId)),
+    );
     setUnassignedCardCount(
       questions.filter((card) => !card.ownerUserId).length +
         facts.filter((card) => !card.ownerUserId).length +
@@ -251,7 +260,7 @@ function App() {
     );
   }
 
-  function navigate(tab: "practice" | "cards" | "history" | "sync" | "pending-feedback") {
+  function navigate(tab: "practice" | "revision" | "cards" | "history" | "sync" | "pending-feedback") {
     setActiveTab(tab);
   }
 
@@ -628,6 +637,7 @@ function App() {
         setQuestionFactLinks([]);
         setAttemptRecords([]);
         setFactReviews([]);
+        setQuestionReviews([]);
       }
       // Drive authorization belongs to the current app account, not to an
       // individual Supabase auth event. SIGNED_IN can fire again for the same
@@ -722,6 +732,7 @@ function App() {
     setQuestionFactLinks([]);
     setAttemptRecords([]);
     setFactReviews([]);
+    setQuestionReviews([]);
     if (isAuthLoading) return;
     void refreshCardData(requestVersion).catch((error: unknown) => {
       setDatabaseError(
@@ -731,6 +742,27 @@ function App() {
       );
     });
   }, [authUser, isAuthLoading]);
+
+  useEffect(() => {
+    if (!authUser) return;
+    let cancelled = false;
+    void loadActiveRevision(authUser.id)
+      .then((activeRevision) => {
+        if (!cancelled && activeRevision) setActiveTab("revision");
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setPersistenceError(
+            error instanceof Error
+              ? `Could not recover your revision session: ${error.message}`
+              : "Could not recover your revision session.",
+          );
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authUser?.id]);
 
   async function refreshSyncDriveProgress() {
     const ownerFilter = (ownerUserId?: string) => authUser
@@ -1169,6 +1201,14 @@ function App() {
     const startedAt = Date.now();
     expiredSessionCleanupInProgress.current = false;
     try {
+      const activeRevision = await loadActiveRevision(authUser.id, new Date(startedAt));
+      if (activeRevision) {
+        setStudyIntervalError(
+          "Finish or discard your active revision session before starting practice.",
+        );
+        setActiveTab("revision");
+        return;
+      }
       const daySnapshot = await getOrCreateStudyDaySnapshot(authUser.id, new Date(startedAt));
       if (!daySnapshot) {
         setStudyIntervalError("Set your weekly Study Intervals before starting a practice session.");
@@ -1195,7 +1235,7 @@ function App() {
       const questionNumberTextsBySubject = Object.fromEntries(
         subjectIds.map((subjectId) => [subjectId, String(setup.startingQuestion)]),
       );
-      setSession({
+      const newSession: ActiveSession = {
         ...setup,
         ownerUserId: authUser.id,
         sessionKind: "practice",
@@ -1217,7 +1257,33 @@ function App() {
         longQuestionPromptedNumbers: [],
         feedback: {},
         record: null,
-      });
+      };
+      const snapshot: ActiveSessionSnapshot = {
+        id: activeSessionId(authUser.id),
+        ownerUserId: authUser.id,
+        session: newSession,
+        lastInteractionAt: startedAt,
+        pendingWarning: null,
+        savedAt: Date.now(),
+      };
+      await database.transaction(
+        "rw",
+        [database.activeSession, database.activeRevision],
+        async () => {
+          if (await database.activeRevision.get(authUser.id)) {
+            throw new Error(
+              "Finish or discard your active revision session before starting practice.",
+            );
+          }
+          if (await database.activeSession.get(activeSessionId(authUser.id))) {
+            throw new Error(
+              "Finish or discard your active practice session before starting another.",
+            );
+          }
+          await database.activeSession.put(snapshot);
+        },
+      );
+      setSession(newSession);
     } catch (error) {
       setStudyIntervalError(error instanceof Error ? error.message : "Could not check today's Study Interval.");
     } finally {
@@ -2592,6 +2658,45 @@ function App() {
     return <TabScreenTransition screenKey={activeTab}><PendingFeedbackScreen items={visiblePendingFeedback} onBack={() => setActiveTab("practice")} onResume={(item) => void resumePendingFeedback(item)} onDiscard={(item) => void discardPendingFeedback(item)} /></TabScreenTransition>;
   }
 
+  if (!session && activeTab === "revision" && authUser) {
+    const revisionDaySnapshot = studyDaySnapshots.find(
+      (snapshot) => snapshot.dateKey === getLocalDateKey(new Date(now)),
+    );
+    const revisionIntervals = revisionDaySnapshot
+      ? resolveDayIntervals(new Date(now), revisionDaySnapshot.schedule, now)
+      : [];
+    return (
+      <TabScreenTransition screenKey={activeTab}>
+        <RevisionScreen
+          userId={authUser.id}
+          questions={questionCards}
+          facts={factCards}
+          links={questionFactLinks}
+          attempts={attemptRecords}
+          questionReviews={questionReviews}
+          factReviews={factReviews}
+          sessions={savedSessions}
+          intervals={revisionIntervals}
+          remainingStudyMinutes={getRemainingScheduledMinutes(revisionIntervals, now)}
+          onNavigate={navigate}
+          onCommitted={async () => {
+            await refreshCardData();
+            const records = await database.sessions
+              .where("ownerUserId")
+              .equals(authUser.id)
+              .toArray();
+            setSavedSessions(
+              records.sort((left, right) =>
+                right.endedAt.localeCompare(left.endedAt),
+              ),
+            );
+            await performSync(authUser);
+          }}
+        />
+      </TabScreenTransition>
+    );
+  }
+
   if (!session && activeTab === "sync") {
     return (
       <TabScreenTransition screenKey={activeTab}>
@@ -2709,8 +2814,8 @@ function App() {
       <main className="cards-shell">
         <header className="cards-header">
           <div>
-            <p className="eyebrow">YOUR PRACTICE</p>
-            <h1>History</h1>
+            <p className="eyebrow">YOUR STUDY</p>
+            <h1>Study history</h1>
           </div>
         </header>
         <section className="saved-sessions history-page-list">
@@ -2725,7 +2830,14 @@ function App() {
                 <li key={record.id}>
                   <div className="history-session-title">
                     <strong>{record.chapter}</strong>
-                    <span>{record.subject} · {new Date(record.endedAt).toLocaleDateString()}</span>
+                    <span>
+                      {record.sessionKind === "question_revision"
+                        ? "Question revision"
+                        : record.sessionKind === "fact_revision"
+                          ? "Fact revision"
+                          : "Practice"}
+                      {" · "}{record.subject} · {new Date(record.endedAt).toLocaleDateString()}
+                    </span>
                   </div>
                   <div className="history-session-stats">
                     <span>{record.timedQuestionCount} timed</span>
@@ -2828,8 +2940,7 @@ function App() {
   );
   const todayKey = new Date().toLocaleDateString();
   const todaySessions = savedSessions.filter((record) =>
-    new Date(record.endedAt).toLocaleDateString() === todayKey &&
-    record.sessionKind !== "question_revision"
+    new Date(record.endedAt).toLocaleDateString() === todayKey
   );
 
   return (
@@ -3005,13 +3116,13 @@ function App() {
 
         <section className="saved-sessions measure-today-history" aria-labelledby="saved-sessions-title">
           <div className="measure-section-heading">
-            <div><p className="measure-overline">YOUR DAY</p><h2 id="saved-sessions-title">Today's practice history</h2></div>
+            <div><p className="measure-overline">YOUR DAY</p><h2 id="saved-sessions-title">Today's study history</h2></div>
             <button type="button" onClick={() => setActiveTab("history")}>See all <span aria-hidden="true">›</span></button>
           </div>
           {isLoadingSessions ? (
             <p className="history-empty">Loading saved sessions…</p>
           ) : todaySessions.length === 0 ? (
-            <p className="history-empty">Your completed sessions for today will appear here.</p>
+            <p className="history-empty">Your completed study sessions for today will appear here.</p>
           ) : (
             <ul>
               {todaySessions.slice(0, 4).map((record) => {
@@ -3041,7 +3152,13 @@ function App() {
                 return (
                   <li className="measure-history-row" key={record.id}>
                     <div className="measure-history-subject">
-                      <strong title={record.subject}>{record.subject}</strong>
+                      <strong title={record.subject}>
+                        {record.sessionKind === "question_revision"
+                          ? "Question revision"
+                          : record.sessionKind === "fact_revision"
+                            ? "Fact revision"
+                            : record.subject}
+                      </strong>
                       <span className="measure-history-chapter" title={record.chapter}>{record.chapter}</span>
                       <span className="measure-history-planned">{record.plannedDurationMinutes} min planned</span>
                     </div>

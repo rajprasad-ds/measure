@@ -12,7 +12,7 @@ type Props = {
   pendingPhotoCount: number; syncPhase: SyncPhase; photoUploadProgress: PhotoUploadProgress;
   syncingSessionId: string | null; syncingFactCardId: string | null;
   driveProgress: Record<string, DriveProgress>;
-  onBack: () => void; onNavigate: (tab: "practice" | "cards" | "history" | "sync") => void;
+  onBack: () => void; onNavigate: (tab: "practice" | "revision" | "cards" | "history" | "sync") => void;
   onSyncNow: () => void; onConnectDrive: () => void; onSignIn: () => void;
 };
 
@@ -97,7 +97,7 @@ export default function SyncScreen({
     const active = isSession ? item.id === syncingSessionId : item.id === syncingFactCardId;
     const drive = driveProgress[item.id];
     const detail = isSession
-      ? new Date((item as SessionRecord).endedAt).toLocaleDateString() + " · " + ((item as SessionRecord).sessionKind === "question_revision" ? "Question revision" : "Practice session")
+      ? new Date((item as SessionRecord).endedAt).toLocaleDateString() + " · " + ((item as SessionRecord).sessionKind === "question_revision" ? "Question revision" : (item as SessionRecord).sessionKind === "fact_revision" ? "Fact revision" : "Practice session")
       : (item as FactCard).kind.charAt(0).toUpperCase() + (item as FactCard).kind.slice(1);
     const title = isSession
       ? (item as SessionRecord).subject + " · " + (item as SessionRecord).chapter

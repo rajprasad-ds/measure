@@ -100,7 +100,7 @@ export default function StatSection({
   const coveragePct = Math.round(coverage.percentage);
 
   const caption = nil
-    ? "No practice in last 7 days"
+    ? "No practice or question revision in last 7 days"
     : lowData
       ? `Low data, based on ${accuracy.totalAttempts} questions`
       : "Accuracy and time: last 7 days, recent sessions count more";
@@ -222,7 +222,7 @@ export default function StatSection({
       </div>
 
       <p className="measure-ref">
-        {totalQuestionsPracticed.toLocaleString()} questions practiced
+        {totalQuestionsPracticed.toLocaleString()} questions practiced or revised
         {factsCount > 0 && (
           <>
             <br />

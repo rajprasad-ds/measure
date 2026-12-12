@@ -31,6 +31,8 @@ export type QuestionCard = SyncableCard & {
   lastSeenAt?: string;
   priorityBoost: number;
   boostUpdatedAt?: string;
+  revisionIntervalDays?: number;
+  revisionLastReviewedAt?: string;
 };
 
 export type FactCardKind =
@@ -54,6 +56,7 @@ export type FactCard = SyncableCard & {
   reps: number;
   lapses: number;
   lastReviewedAt?: string;
+  revisionIntervalDays?: number;
 };
 
 export type QuestionFactLink = {
@@ -73,10 +76,15 @@ export type FactReviewRecord = {
   factId: string;
   reviewedAt: string;
   outcome: "recalled" | "forgot";
+  rating?: "again" | "hard" | "good" | "easy";
+  intervalDaysBefore?: number | null;
+  intervalDaysAfter?: number;
   stageBefore: number;
   stageAfter: number;
   source: "fact_revision" | "question_revision";
   attemptId?: string;
+  sessionId?: string;
+  questionReviewId?: string;
   updatedAt: string;
 };
 
