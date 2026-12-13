@@ -4665,3 +4665,80 @@ h1 {
   .revision-feedback-progress-track span,
   .revision-linked-fact { transition: none; }
 }
+
+
+.revision-cause-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  margin-top: 14px;
+}
+.revision-cause-options button {
+  min-height: 54px;
+  padding: 11px 13px;
+  border: 1px solid #343438;
+  border-radius: 16px;
+  background: #101012;
+  color: #ddd;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+.revision-cause-options button.selected {
+  border-color: #a3ff3c;
+  background: #171b12;
+  color: #c2ff83;
+}
+.revision-fact-search {
+  margin: 14px 0;
+  padding: 14px;
+  border: 1px solid #303035;
+  border-radius: 16px;
+  background: #101012;
+}
+.revision-create-fact-button { width: 100%; margin-top: 12px; }
+.revision-fact-creator-backdrop {
+  position: fixed;
+  z-index: 1400;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-top: max(12px, env(safe-area-inset-top));
+  background: rgb(0 0 0 / 78%);
+}
+.revision-fact-creator-sheet {
+  width: min(100%, 720px);
+  max-height: calc(100dvh - max(12px, env(safe-area-inset-top)));
+  overflow-y: auto;
+  padding: 18px 18px max(24px, env(safe-area-inset-bottom));
+  border: 1px solid #303035;
+  border-bottom: 0;
+  border-radius: 26px 26px 0 0;
+  background: #141414;
+  color: #fff;
+  overscroll-behavior: contain;
+}
+.revision-fact-creator-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #303035;
+}
+.revision-fact-creator-header .eyebrow { margin: 0 0 5px; }
+.revision-fact-creator-header h2 { margin: 0; font-size: 22px; }
+.revision-fact-creator-sheet .fact-wizard { width: 100%; }
+@media (max-width: 560px) {
+  .revision-cause-options { grid-template-columns: 1fr; }
+}
+@media (min-width: 760px) {
+  .revision-fact-creator-backdrop { align-items: center; padding: 24px; }
+  .revision-fact-creator-sheet {
+    max-height: min(90dvh, 900px);
+    border: 1px solid #303035;
+    border-radius: 26px;
+  }
+}
