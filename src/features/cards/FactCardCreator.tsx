@@ -12,6 +12,7 @@ type Props = {
   initialChapterId?: string;
   initialQuestionId?: string;
   initialTopicIds?: string[];
+  lockInitialQuestionLink?: boolean;
   activeQuestions: Array<{ id: string; promptText: string; chapterId: string }>;
   onCreate: (input: FactCardInput) => Promise<FactCard>;
   onCreateLinked: (
@@ -41,6 +42,7 @@ export default function FactCardCreator({
   initialChapterId,
   initialQuestionId,
   initialTopicIds,
+  lockInitialQuestionLink = false,
   activeQuestions,
   onCreate,
   onCreateLinked,
@@ -419,6 +421,7 @@ export default function FactCardCreator({
         <section className="feedback-step">
           <h3>Link to a question card? (optional)</h3>
           <p>Pre-filtered to this chapter first. Search by label.</p>
+          {!lockInitialQuestionLink ? (
           <CardPicker
             label="Link existing question card"
             defaultValue={linkedQuestionId}
@@ -430,6 +433,9 @@ export default function FactCardCreator({
             placeholder="Search question cards"
             onSelect={(option) => setLinkedQuestionId(option.id)}
           />
+          ) : (
+            <p className="attempt-card-status">This fact card will be linked to the question you are reviewing.</p>
+          )}
           {linkedQuestionId && (
             <p className="attempt-card-status">
               Selected:{" "}
@@ -453,17 +459,19 @@ export default function FactCardCreator({
               {isSaving ? "Saving…" : "Save fact card ✓"}
             </button>
           </div>
-          <button
-            className="account-secondary-button"
-            type="button"
-            style={{ marginTop: "0.5rem", width: "100%" }}
-            onClick={() => {
-              void submit(true);
-            }}
-            disabled={isSaving}
-          >
-            Skip linking and save
-          </button>
+          {!lockInitialQuestionLink && (
+            <button
+              className="account-secondary-button"
+              type="button"
+              style={{ marginTop: "0.5rem", width: "100%" }}
+              onClick={() => {
+                void submit(true);
+              }}
+              disabled={isSaving}
+            >
+              Skip linking and save
+            </button>
+          )}
         </section>
       )}
       </div>
