@@ -1979,6 +1979,7 @@ export default function RevisionScreen(props: Props) {
               initialChapterId={feedbackQuestion.chapterId}
               initialTopicIds={feedbackQuestion.topicIds}
               initialQuestionId={feedbackQuestionId}
+              lockInitialQuestionLink
               activeQuestions={[{
                 id: feedbackQuestionId,
                 promptText: feedbackQuestion.promptText,
