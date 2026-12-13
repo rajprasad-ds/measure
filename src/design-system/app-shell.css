@@ -1559,3 +1559,117 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   font-size: 10px;
   line-height: 1.2;
 }
+
+
+/* Revision home: compact pending sessions and independently scrollable queues. */
+.revision-sessions-heading,
+.revision-history-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.revision-sessions-heading h2,
+.revision-history-heading h2 {
+  margin: 0;
+}
+.revision-history-link,
+.revision-history-back {
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--measure-lime);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.revision-pending-plan,
+.revision-history-plan {
+  display: grid;
+  gap: 8px;
+}
+.revision-pending-plan + .revision-pending-plan,
+.revision-history-plan + .revision-history-plan {
+  padding-top: 12px;
+  border-top: 1px solid #29292b;
+}
+.revision-plan-date,
+.revision-history-date {
+  margin: 0;
+  color: var(--measure-muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+.revision-sessions-panel .revision-plan-list {
+  display: grid;
+  gap: 12px;
+}
+.revision-sessions-panel .revision-plan-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 12px;
+}
+.revision-sessions-panel .revision-plan-item p:not(.eyebrow) {
+  margin: 4px 0 0;
+}
+.revision-sessions-panel .revision-plan-item h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.revision-sessions-panel .revision-plan-item .eyebrow {
+  margin-bottom: 4px;
+}
+.revision-history-list {
+  display: grid;
+  gap: 14px;
+}
+.revision-history-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 12px;
+  border: 1px solid #29292b;
+  border-radius: 14px;
+  background: #111113;
+}
+.revision-history-item strong { font-size: 13px; }
+.revision-history-item p {
+  margin: 4px 0 0;
+  color: var(--measure-muted);
+  font-size: 11px;
+}
+.revision-history-item > span {
+  color: var(--measure-lime);
+  font-size: 11px;
+  font-weight: 700;
+}
+.revision-question-queue,
+.revision-fact-queue {
+  max-height: 330px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #454548 transparent;
+  padding-right: 3px;
+}
+.revision-question-queue {
+  grid-template-columns: minmax(0, 1fr);
+}
+.revision-fact-queue {
+  align-content: start;
+}
+@media (max-width: 380px) {
+  .revision-sessions-panel .revision-plan-item {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .revision-sessions-panel .revision-plan-item .account-secondary-button {
+    align-self: stretch;
+    width: 100%;
+  }
+}
