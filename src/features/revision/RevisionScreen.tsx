@@ -15,7 +15,6 @@ import CardImage from "../images/CardImage";
 import CardPicker from "../cards/CardPicker";
 import FactCardCreator from "../cards/FactCardCreator";
 import MainNavigation from "../navigation/MainNavigation";
-import { getLocalDateKey } from "../study-interval/studyInterval";
 import type { ResolvedStudyInterval } from "../study-interval/studyInterval";
 import {
   getFactRevisionPriority,
