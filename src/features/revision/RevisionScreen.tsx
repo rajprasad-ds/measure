@@ -9,6 +9,7 @@ import type {
   QuestionFactLink,
 } from "../cards/types";
 import { getChapter, getSubject } from "../../syllabus";
+import { CAUSE_OPTIONS, type Cause } from "../../lib/causes";
 import CardImage from "../images/CardImage";
 import MainNavigation from "../navigation/MainNavigation";
 import { getLocalDateKey } from "../study-interval/studyInterval";
@@ -920,7 +921,7 @@ export default function RevisionScreen(props: Props) {
   const [selectedCard, setSelectedCard] = useState<SelectedRevisionCard | null>(null);
   const [requestedMinutes, setRequestedMinutes] = useState(30);
   const [feedbackIndex, setFeedbackIndex] = useState(0);
-  const [feedbackStep, setFeedbackStep] = useState<"solution" | "result" | "facts" | "done">("solution");
+  const [feedbackStep, setFeedbackStep] = useState<"solution" | "result" | "cause" | "facts" | "done">("solution");
   const [now, setNow] = useState(Date.now());
   const [isLoading, setIsLoading] = useState(true);
   const [isWorking, setIsWorking] = useState(false);
@@ -1256,10 +1257,28 @@ export default function RevisionScreen(props: Props) {
       const forgottenFactIdsByQuestionId = {
         ...current.forgottenFactIdsByQuestionId,
       };
+      const causeByQuestionId = { ...(current.causeByQuestionId ?? {}) };
       if (result === "right" || result === "right_slow") {
         forgottenFactIdsByQuestionId[questionId] = [];
+        delete causeByQuestionId[questionId];
       }
-      return { ...current, feedbackByQuestionId, forgottenFactIdsByQuestionId };
+      return { ...current, feedbackByQuestionId, forgottenFactIdsByQuestionId, causeByQuestionId };
+    });
+    setActive(updated);
+  }
+
+  async function chooseQuestionCause(questionId: string, cause: Cause) {
+    const updated = await updateActiveRevision(userId, (current) => {
+      if (current.kind !== "question_revision") return current;
+      const causeByQuestionId = {
+        ...(current.causeByQuestionId ?? {}),
+        [questionId]: cause,
+      };
+      const forgottenFactIdsByQuestionId = {
+        ...current.forgottenFactIdsByQuestionId,
+        ...(cause === "missing_fact" ? {} : { [questionId]: [] }),
+      };
+      return { ...current, causeByQuestionId, forgottenFactIdsByQuestionId };
     });
     setActive(updated);
   }
@@ -1332,6 +1351,7 @@ export default function RevisionScreen(props: Props) {
         endedEarly: active.endedEarly,
         feedbackByQuestionId: active.feedbackByQuestionId,
         forgottenFactIdsByQuestionId: active.forgottenFactIdsByQuestionId,
+        causeByQuestionId: active.causeByQuestionId,
         newFactDraftsByQuestionId: active.newFactDraftsByQuestionId,
       });
       setActive(null);
@@ -1450,6 +1470,8 @@ export default function RevisionScreen(props: Props) {
     ? active.timeByQuestionId[feedbackQuestionId] ?? 0 : 0;
   const feedbackResult = feedbackQuestionId && active?.kind === "question_revision"
     ? active.feedbackByQuestionId[feedbackQuestionId] : undefined;
+  const feedbackCause = feedbackQuestionId && active?.kind === "question_revision"
+    ? active.causeByQuestionId?.[feedbackQuestionId] : undefined;
   const feedbackForgotten = feedbackQuestionId && active?.kind === "question_revision"
     ? active.forgottenFactIdsByQuestionId[feedbackQuestionId] ?? [] : [];
   const feedbackFacts = feedbackQuestionId
@@ -1599,7 +1621,27 @@ export default function RevisionScreen(props: Props) {
                       <div className="revision-rating-grid" aria-label="Question outcome">
                         {QUESTION_RESULTS.map((option) => (
                           <button key={option.value} type="button" className={feedbackResult === option.value ? "selected" : ""} aria-pressed={feedbackResult === option.value}
-                            onClick={() => void updateQuestionFeedback(feedbackQuestionId, option.value).then(() => setFeedbackStep(option.value === "wrong" || option.value === "couldnt_solve" ? "facts" : "done")).catch(reportError)}>
+                            onClick={() => void updateQuestionFeedback(feedbackQuestionId, option.value).then(() => setFeedbackStep(option.value === "wrong" || option.value === "couldnt_solve" ? "cause" : "done")).catch(reportError)}>
+                            {option.label}
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                  {feedbackStep === "cause" && (
+                    <section className="revision-feedback-step" aria-live="polite">
+                      <div className="revision-feedback-step-heading"><span>STEP 3</span><h3>Why did it go wrong?</h3></div>
+                      <div className="revision-cause-options">
+                        {CAUSE_OPTIONS.map((option) => (
+                          <button
+                            key={option.value}
+                            type="button"
+                            className={feedbackCause === option.value ? "selected" : ""}
+                            aria-pressed={feedbackCause === option.value}
+                            onClick={() => void chooseQuestionCause(feedbackQuestionId, option.value)
+                              .then(() => setFeedbackStep(option.value === "missing_fact" ? "facts" : "done"))
+                              .catch(reportError)}
+                          >
                             {option.label}
                           </button>
                         ))}
@@ -1608,7 +1650,7 @@ export default function RevisionScreen(props: Props) {
                   )}
                   {feedbackStep === "facts" && (
                     <section className="revision-feedback-step" aria-live="polite">
-                      <div className="revision-feedback-step-heading"><span>STEP 3</span><h3>Which fact did you miss?</h3></div>
+                      <div className="revision-feedback-step-heading"><span>STEP 4</span><h3>Which fact did you miss?</h3></div>
                       <p className="revision-feedback-guidance">Select the linked fact cards you had forgotten. Open a card to inspect its prompt and answer.</p>
                       {feedbackFacts.length > 0 ? (
                         <div className="revision-linked-facts">
@@ -1631,7 +1673,15 @@ export default function RevisionScreen(props: Props) {
                   )}
                   <div className="revision-feedback-navigation">
                     <button type="button" className="account-secondary-button" disabled={feedbackStep === "solution" || isWorking}
-                      onClick={() => setFeedbackStep(feedbackStep === "done" ? (feedbackResult === "wrong" || feedbackResult === "couldnt_solve" ? "facts" : "result") : feedbackStep === "facts" ? "result" : "solution")}>Back</button>
+                      onClick={() => setFeedbackStep(
+                        feedbackStep === "done"
+                          ? (feedbackResult === "wrong" || feedbackResult === "couldnt_solve"
+                            ? (feedbackCause === "missing_fact" ? "facts" : "cause")
+                            : "result")
+                          : feedbackStep === "facts" ? "cause"
+                          : feedbackStep === "cause" ? "result"
+                          : "solution",
+                      )}>Back</button>
                     {feedbackStep === "facts" && <button type="button" className="start-button" onClick={() => setFeedbackStep("done")}>Continue</button>}
                     {feedbackStep === "done" && (
                       <button type="button" className="start-button" disabled={isWorking}
