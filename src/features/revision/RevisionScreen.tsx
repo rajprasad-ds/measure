@@ -871,11 +871,13 @@ function RevisionLinkedFactOption({
   selected,
   onToggle,
   onConnectDrive,
+  latestReview,
 }: {
   card: FactCard;
   selected: boolean;
   onToggle: () => void;
   onConnectDrive: () => Promise<boolean>;
+  latestReview?: FactReviewRecord;
 }) {
   const [expanded, setExpanded] = useState(false);
   const topics = getTopicNames(card);
@@ -889,6 +891,7 @@ function RevisionLinkedFactOption({
           <strong>{card.promptText || `${card.kind} card`}</strong>
           <span>{getCardLocation(card)}</span>
           <small>{topics.slice(0, 2).join(" · ") || "No topics tagged"}</small>
+          <small>{getFactReviewLabel(latestReview)} · {latestReview ? formatQueueDate(latestReview.reviewedAt) : "No review yet"}</small>
         </div>
         <button type="button" className="revision-linked-fact-select" aria-pressed={selected} onClick={onToggle}>
           {selected ? "Selected" : "Select"}
@@ -1645,6 +1648,9 @@ export default function RevisionScreen(props: Props) {
                           {feedbackFacts.map((fact) => (
                             <RevisionLinkedFactOption key={fact.id} card={fact} selected={feedbackForgotten.includes(fact.id)}
                               onConnectDrive={onConnectDrive}
+                              latestReview={factReviews
+                                .filter((review) => review.factId === fact.id)
+                                .sort((left, right) => right.reviewedAt.localeCompare(left.reviewedAt))[0]}
                               onToggle={() => void toggleForgottenFact(feedbackQuestionId, fact.id).catch(reportError)} />
                           ))}
                         </div>
