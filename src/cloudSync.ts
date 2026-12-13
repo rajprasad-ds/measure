@@ -155,6 +155,7 @@ type CloudQuestionReview = {
   session_id: string;
   reviewed_at: string;
   result: QuestionReviewRecord["result"];
+  cause: QuestionReviewRecord["cause"] | null;
   time_ms: number | string | null;
   forgotten_fact_ids: string[];
   updated_at: string;
@@ -642,6 +643,7 @@ function toCloudQuestionReview(review: QuestionReviewRecord) {
     session_id: review.sessionId,
     reviewed_at: review.reviewedAt,
     result: review.result,
+    cause: review.cause ?? null,
     time_ms: review.timeMs,
     forgotten_fact_ids: review.forgottenFactIds,
     updated_at: review.updatedAt,
@@ -657,6 +659,7 @@ function fromCloudQuestionReview(row: CloudQuestionReview): QuestionReviewRecord
     sessionId: row.session_id,
     reviewedAt: row.reviewed_at,
     result: row.result,
+    cause: row.cause ?? undefined,
     timeMs: row.time_ms === null ? null : Number(row.time_ms),
     forgottenFactIds: row.forgotten_fact_ids ?? [],
     updatedAt: row.updated_at,
