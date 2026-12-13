@@ -881,7 +881,7 @@ function RevisionLinkedFactOption({
     <article className={`revision-linked-fact${selected ? " is-selected" : ""}`}>
       <div className="revision-linked-fact-row">
         <div className="revision-linked-fact-thumb">
-          <CardImage imageId={card.promptImageId} alt="Fact card prompt" />
+          {card.promptImageId ? <CardImage imageId={card.promptImageId} alt="Fact card prompt" /> : <span className="revision-linked-fact-placeholder">{card.kind.slice(0, 1).toUpperCase()}</span>}
         </div>
         <div className="revision-linked-fact-copy">
           <strong>{card.promptText || `${card.kind} card`}</strong>
