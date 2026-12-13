@@ -10,6 +10,9 @@ type Props = {
   onImageUploadComplete: () => void;
   initialSubjectId?: string;
   initialChapterId?: string;
+  initialQuestionId?: string;
+  initialTopicIds?: string[];
+  lockInitialQuestionLink?: boolean;
   activeQuestions: Array<{ id: string; promptText: string; chapterId: string }>;
   onCreate: (input: FactCardInput) => Promise<FactCard>;
   onCreateLinked: (
@@ -37,6 +40,9 @@ export default function FactCardCreator({
   onImageUploadComplete,
   initialSubjectId,
   initialChapterId,
+  initialQuestionId,
+  initialTopicIds,
+  lockInitialQuestionLink = false,
   activeQuestions,
   onCreate,
   onCreateLinked,
@@ -48,14 +54,14 @@ export default function FactCardCreator({
     initialSubjectId || jeeSyllabus.subjects[0].id,
   );
   const [chapterId, setChapterId] = useState(initialChapterId || "");
-  const [topicIds, setTopicIds] = useState<string[]>([]);
+  const [topicIds, setTopicIds] = useState<string[]>(initialTopicIds ?? []);
   const [kind, setKind] = useState<FactCardKind>("fact");
   const [promptImageId, setPromptImageId] = useState<string | undefined>();
   const [promptText, setPromptText] = useState("");
   const [contentImageId, setContentImageId] = useState<string | undefined>();
   const [contentText, setContentText] = useState("");
   const [wrongBelief, setWrongBelief] = useState("");
-  const [linkedQuestionId, setLinkedQuestionId] = useState("");
+  const [linkedQuestionId, setLinkedQuestionId] = useState(initialQuestionId || "");
   const [isSaving, setIsSaving] = useState(false);
   const isSavingRef = useRef(false);
   const [direction, setDirection] = useState<"forward" | "back">("forward");
@@ -413,10 +419,14 @@ export default function FactCardCreator({
 
       {step === "link" && (
         <section className="feedback-step">
-          <h3>Link to a question card? (optional)</h3>
-          <p>Pre-filtered to this chapter first. Search by label.</p>
+          <h3>{lockInitialQuestionLink ? "Link to the question under review" : "Link to a question card? (optional)"}</h3>
+          <p>{lockInitialQuestionLink
+            ? "This card will be linked to the current question automatically."
+            : "Pre-filtered to this chapter first. Search by label."}</p>
+          {!lockInitialQuestionLink ? (
           <CardPicker
             label="Link existing question card"
+            defaultValue={linkedQuestionId}
             options={
               candidateQuestions.length > 0
                 ? candidateQuestions
@@ -425,6 +435,9 @@ export default function FactCardCreator({
             placeholder="Search question cards"
             onSelect={(option) => setLinkedQuestionId(option.id)}
           />
+          ) : (
+            <p className="attempt-card-status">This fact card will be linked to the question you are reviewing.</p>
+          )}
           {linkedQuestionId && (
             <p className="attempt-card-status">
               Selected:{" "}
@@ -448,17 +461,19 @@ export default function FactCardCreator({
               {isSaving ? "Saving…" : "Save fact card ✓"}
             </button>
           </div>
-          <button
-            className="account-secondary-button"
-            type="button"
-            style={{ marginTop: "0.5rem", width: "100%" }}
-            onClick={() => {
-              void submit(true);
-            }}
-            disabled={isSaving}
-          >
-            Skip linking and save
-          </button>
+          {!lockInitialQuestionLink && (
+            <button
+              className="account-secondary-button"
+              type="button"
+              style={{ marginTop: "0.5rem", width: "100%" }}
+              onClick={() => {
+                void submit(true);
+              }}
+              disabled={isSaving}
+            >
+              Skip linking and save
+            </button>
+          )}
         </section>
       )}
       </div>
