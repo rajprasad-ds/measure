@@ -1534,7 +1534,9 @@ export default function RevisionScreen(props: Props) {
               )}
             </div>
             <div className={`revision-countdown ${remainingSeconds < 60 ? "is-low" : ""}`}>
-              {active.phase === "solving" ? formatTime(remainingSeconds) : "Feedback"}
+              {active.phase === "solving" ? (
+                <><small>SESSION LEFT</small><strong>{formatTime(remainingSeconds)}</strong></>
+              ) : "Feedback"}
             </div>
           </div>
           {active.phase === "solving" ? (
@@ -1580,9 +1582,6 @@ export default function RevisionScreen(props: Props) {
                   End and give feedback
                 </button>
               </div>
-              <p className="revision-note">
-                Solutions stay hidden until you end the session. Leaving the page does not pause this timer.
-              </p>
             </>
           ) : (
             <>
@@ -1842,11 +1841,11 @@ export default function RevisionScreen(props: Props) {
           )}
           <article className="revision-card">
             <p>{currentFact?.promptText || "Recall the fact shown on the card."}</p>
-            <CardImage imageId={currentFact?.promptImageId} alt="Fact-card recall prompt" />
+            <div className="revision-session-image-viewport"><CardImage imageId={currentFact?.promptImageId} alt="Fact-card recall prompt" /></div>
             {isFactRevealed && (
               <div className="revision-solution">
                 {currentFact?.contentText && <p>{currentFact.contentText}</p>}
-                <CardImage imageId={currentFact?.contentImageId} alt="Fact-card answer" />
+                <div className="revision-session-image-viewport"><CardImage imageId={currentFact?.contentImageId} alt="Fact-card answer" /></div>
                 {currentFact?.wrongBelief && <p><strong>Common trap:</strong> {currentFact.wrongBelief}</p>}
               </div>
             )}
@@ -2066,7 +2065,7 @@ export default function RevisionScreen(props: Props) {
         </AnimatePresence>,
         document.body,
       )}
-      <MainNavigation activeTab="revision" onNavigate={onNavigate} />
+      {!(active?.kind === "question_revision" && active.phase === "solving") && <MainNavigation activeTab="revision" onNavigate={onNavigate} />}
     </main>
   );
 }
