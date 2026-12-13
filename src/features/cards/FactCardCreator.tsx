@@ -421,6 +421,7 @@ export default function FactCardCreator({
           <p>Pre-filtered to this chapter first. Search by label.</p>
           <CardPicker
             label="Link existing question card"
+            defaultValue={linkedQuestionId}
             options={
               candidateQuestions.length > 0
                 ? candidateQuestions
