@@ -1701,7 +1701,16 @@ export default function RevisionScreen(props: Props) {
                           : feedbackStep === "cause" ? "result"
                           : "solution",
                       )}>Back</button>
-                    {feedbackStep === "facts" && <button type="button" className="start-button" onClick={() => setFeedbackStep("done")}>Continue</button>}
+                    {feedbackStep === "facts" && (
+                      <button
+                        type="button"
+                        className="start-button"
+                        disabled={feedbackForgotten.length === 0}
+                        onClick={() => setFeedbackStep("done")}
+                      >
+                        Continue
+                      </button>
+                    )}
                     {feedbackStep === "done" && (
                       <button type="button" className="start-button" disabled={isWorking}
                         onClick={() => {
