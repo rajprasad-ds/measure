@@ -10,6 +10,7 @@ type Props = {
   onImageUploadComplete: () => void;
   initialSubjectId?: string;
   initialChapterId?: string;
+  initialQuestionId?: string;
   activeQuestions: Array<{ id: string; promptText: string; chapterId: string }>;
   onCreate: (input: FactCardInput) => Promise<FactCard>;
   onCreateLinked: (
@@ -37,6 +38,7 @@ export default function FactCardCreator({
   onImageUploadComplete,
   initialSubjectId,
   initialChapterId,
+  initialQuestionId,
   activeQuestions,
   onCreate,
   onCreateLinked,
@@ -55,7 +57,7 @@ export default function FactCardCreator({
   const [contentImageId, setContentImageId] = useState<string | undefined>();
   const [contentText, setContentText] = useState("");
   const [wrongBelief, setWrongBelief] = useState("");
-  const [linkedQuestionId, setLinkedQuestionId] = useState("");
+  const [linkedQuestionId, setLinkedQuestionId] = useState(initialQuestionId || "");
   const [isSaving, setIsSaving] = useState(false);
   const isSavingRef = useRef(false);
   const [direction, setDirection] = useState<"forward" | "back">("forward");
