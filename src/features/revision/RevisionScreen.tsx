@@ -287,7 +287,6 @@ function ExpandedRevisionCard({
   questions,
   facts,
   links,
-  now,
   closeButtonRef,
   onConnectDrive,
   onClose,
@@ -299,7 +298,6 @@ function ExpandedRevisionCard({
   questions: QuestionCard[];
   facts: FactCard[];
   links: QuestionFactLink[];
-  now: number;
   closeButtonRef: RefObject<HTMLButtonElement | null>;
   onConnectDrive: () => Promise<boolean>;
   onClose: () => void;
@@ -2046,7 +2044,6 @@ export default function RevisionScreen(props: Props) {
               questions={questions}
               facts={facts}
               links={links}
-              now={now}
               closeButtonRef={detailCloseButtonRef}
               onConnectDrive={onConnectDrive}
               onClose={() => setSelectedCard(null)}
