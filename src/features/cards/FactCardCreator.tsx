@@ -11,6 +11,7 @@ type Props = {
   initialSubjectId?: string;
   initialChapterId?: string;
   initialQuestionId?: string;
+  initialTopicIds?: string[];
   activeQuestions: Array<{ id: string; promptText: string; chapterId: string }>;
   onCreate: (input: FactCardInput) => Promise<FactCard>;
   onCreateLinked: (
@@ -39,6 +40,7 @@ export default function FactCardCreator({
   initialSubjectId,
   initialChapterId,
   initialQuestionId,
+  initialTopicIds,
   activeQuestions,
   onCreate,
   onCreateLinked,
@@ -50,7 +52,7 @@ export default function FactCardCreator({
     initialSubjectId || jeeSyllabus.subjects[0].id,
   );
   const [chapterId, setChapterId] = useState(initialChapterId || "");
-  const [topicIds, setTopicIds] = useState<string[]>([]);
+  const [topicIds, setTopicIds] = useState<string[]>(initialTopicIds ?? []);
   const [kind, setKind] = useState<FactCardKind>("fact");
   const [promptImageId, setPromptImageId] = useState<string | undefined>();
   const [promptText, setPromptText] = useState("");
