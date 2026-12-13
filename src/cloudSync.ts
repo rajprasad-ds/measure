@@ -994,6 +994,10 @@ export async function syncAccountSessions(
       database.sessions.where("ownerUserId").equals(user.id).toArray(),
       database.questionReviews.where("ownerUserId").equals(user.id).toArray(),
     ]);
+  const ownedQuestionFactLinks = await database.questionFactLinks
+    .where("ownerUserId")
+    .equals(user.id)
+    .toArray();
   const syncedQuestionIds = new Set(
     ownedQuestions.filter((row) => row.syncStatus === "synced").map((row) => row.id),
   );
@@ -1008,12 +1012,29 @@ export async function syncAccountSessions(
       .filter((row) => row.syncStatus === "synced")
       .map((row) => row.id),
   );
-  const pendingQuestionReviews = ownedQuestionReviews.filter(
-    (row) =>
-      row.syncStatus !== "synced" &&
-      syncedQuestionIds.has(row.questionId) &&
-      syncedSessionIds.has(row.sessionId),
-  );
+  const pendingQuestionReviews = ownedQuestionReviews.filter((row) => {
+    if (
+      row.syncStatus === "synced" ||
+      !syncedQuestionIds.has(row.questionId) ||
+      !syncedSessionIds.has(row.sessionId)
+    ) {
+      return false;
+    }
+
+    // RLS requires every forgotten fact to exist in the cloud and remain
+    // actively linked to this question. Keep the review pending until those
+    // dependencies have synced; never bypass the database policy.
+    return (row.forgottenFactIds ?? []).every((factId) =>
+      syncedFactIds.has(factId) &&
+      ownedQuestionFactLinks.some(
+        (link) =>
+          link.questionId === row.questionId &&
+          link.factId === factId &&
+          link.syncStatus === "synced" &&
+          !link.deletedAt,
+      ),
+    );
+  });
   for (let offset = 0; offset < pendingQuestionReviews.length; offset += 100) {
     const batch = pendingQuestionReviews.slice(offset, offset + 100);
     const { error } = await client.from("question_reviews").upsert(
