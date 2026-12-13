@@ -419,8 +419,10 @@ export default function FactCardCreator({
 
       {step === "link" && (
         <section className="feedback-step">
-          <h3>Link to a question card? (optional)</h3>
-          <p>Pre-filtered to this chapter first. Search by label.</p>
+          <h3>{lockInitialQuestionLink ? "Link to the question under review" : "Link to a question card? (optional)"}</h3>
+          <p>{lockInitialQuestionLink
+            ? "This card will be linked to the current question automatically."
+            : "Pre-filtered to this chapter first. Search by label."}</p>
           {!lockInitialQuestionLink ? (
           <CardPicker
             label="Link existing question card"
