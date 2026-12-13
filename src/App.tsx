@@ -2682,6 +2682,19 @@ function App() {
           remainingStudyMinutes={getRemainingScheduledMinutes(revisionIntervals, now)}
           onNavigate={navigate}
           onConnectDrive={() => connectGoogleDrive()}
+          onImageUploadComplete={() => { if (authUser) void performSync(authUser); }}
+          onCreateLinkedFact={(input, questionId) =>
+            createFactCardAndLink(input, questionId, { userId: authUser.id }).then(async (card) => {
+              await refreshCardData();
+              if (authUser) void performSync(authUser);
+              return card;
+            })
+          }
+          onLinkFact={async (questionId, factId) => {
+            await linkQuestionAndFact(questionId, factId, { userId: authUser.id });
+            await refreshCardData();
+            if (authUser) void performSync(authUser);
+          }}
           onCommitted={async () => {
             await refreshCardData();
             const records = await database.sessions
