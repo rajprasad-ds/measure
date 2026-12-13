@@ -933,6 +933,7 @@ export default function RevisionScreen(props: Props) {
     onCommitted,
   } = props;
   const [plans, setPlans] = useState<RevisionPlanRecord[]>([]);
+  const [showRevisionHistory, setShowRevisionHistory] = useState(false);
   const [active, setActive] = useState<ActiveRevisionSnapshot | null>(null);
   const [selectedCard, setSelectedCard] = useState<SelectedRevisionCard | null>(null);
   const [requestedMinutes, setRequestedMinutes] = useState(30);
@@ -1101,8 +1102,18 @@ export default function RevisionScreen(props: Props) {
     [facts, factReviews, now],
   );
 
-  const todayKey = getLocalDateKey(new Date(now));
-  const todayPlans = plans.filter((plan) => plan.dateKey === todayKey);
+  const pendingPlans = plans
+    .map((plan) => ({
+      ...plan,
+      sessions: plan.sessions.filter((session) => session.status === "planned"),
+    }))
+    .filter((plan) => plan.sessions.length > 0);
+  const completedPlans = plans
+    .map((plan) => ({
+      ...plan,
+      sessions: plan.sessions.filter((session) => session.status === "completed"),
+    }))
+    .filter((plan) => plan.sessions.length > 0);
   const activePlan = active
     ? plans.find((plan) => plan.id === active.planId)
     : undefined;
@@ -1836,7 +1847,7 @@ export default function RevisionScreen(props: Props) {
         </section>
       ) : (
         <>
-          <section className="revision-panel">
+          {!showRevisionHistory && <section className="revision-panel">
             <div className="revision-session-heading">
               <div>
                 <p className="eyebrow">Today’s available study time</p>
@@ -1865,20 +1876,91 @@ export default function RevisionScreen(props: Props) {
                 >
                   {isWorking ? "Preparing your plan…" : "Prepare revision plan"}
                 </button>
-                <p className="revision-note">
-                  Plans are split 60% questions / 40% facts, packed into separate sessions of up to 30 minutes. Unused time moves to the other queue.
-                </p>
               </form>
             )}
-            {todayPlans.length === 0 && (
-              <p className="revision-note">
-                {latestQuestions.length + latestFacts.length === 0
-                  ? "Save question and fact cards during practice to build your revision bank."
-                  : `Ready to select from ${latestQuestions.length} questions and ${latestFacts.length} fact cards. Cards remain eligible; priority controls ordering.`}
-              </p>
-            )}
-          </section>
-          {todayPlans.map((plan) => (
+          </section>}
+          {showRevisionHistory ? (
+            <section className="revision-panel revision-history-panel">
+              <header className="revision-history-heading">
+                <h2>Revision History</h2>
+                <button type="button" className="revision-history-back" onClick={() => setShowRevisionHistory(false)}>
+                  Back to sessions
+                </button>
+              </header>
+              {completedPlans.length === 0 ? (
+                <p className="revision-note">No completed sessions yet.</p>
+              ) : (
+                <div className="revision-history-list">
+                  {completedPlans.map((plan) => (
+                    <section className="revision-history-plan" key={plan.id}>
+                      <p className="revision-history-date">{formatQueueDate(plan.generatedAt)}</p>
+                      {plan.sessions.map((session) => (
+                        <article className="revision-history-item" key={session.id}>
+                          <div>
+                            <strong>{session.kind === "question_revision" ? "Question Revision" : "Fact Card Revision"}</strong>
+                            <p>{formatPlannedDuration(session.plannedDurationMinutes)} · {session.kind === "question_revision" ? session.questionIds.length : session.factIds.length} cards</p>
+                          </div>
+                          <span>Completed</span>
+                        </article>
+                      ))}
+                    </section>
+                  ))}
+                </div>
+              )}
+            </section>
+          ) : (
+            <>
+              <section className="revision-panel revision-sessions-panel">
+                <header className="revision-sessions-heading">
+                  <h2>Your Sessions</h2>
+                  <button type="button" className="revision-history-link" onClick={() => setShowRevisionHistory(true)}>
+                    Revision history →
+                  </button>
+                </header>
+                {pendingPlans.length === 0 ? (
+                  <p className="revision-note">No pending sessions.</p>
+                ) : (
+                  <div className="revision-plan-list">
+                    {pendingPlans.map((plan) => (
+                      <section className="revision-pending-plan" key={plan.id}>
+                        <p className="revision-plan-date">{formatQueueDate(plan.generatedAt)}</p>
+                        {plan.sessions.map((session) => (
+                          <article className="revision-plan-item" key={session.id}>
+                            <div>
+                              <p className="eyebrow">{session.kind === "question_revision" ? "Questions" : "Fact cards"}</p>
+                              <h3>
+                                {formatPlannedDuration(session.plannedDurationMinutes)} ·{" "}
+                                {session.kind === "question_revision" ? session.questionIds.length : session.factIds.length} cards
+                              </h3>
+                              <p>
+                                {session.kind === "question_revision"
+                                  ? session.questionIds.slice(0, 3)
+                                      .map((id) => questionById.get(id))
+                                      .filter((card): card is QuestionCard => Boolean(card))
+                                      .map(getCardLocation)
+                                      .join(" · ")
+                                  : session.factIds.slice(0, 3)
+                                      .map((id) => factById.get(id))
+                                      .filter((card): card is FactCard => Boolean(card))
+                                      .map(getCardLocation)
+                                      .join(" · ")}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              className="account-secondary-button"
+                              disabled={isWorking || Boolean(active)}
+                              onClick={() => void beginSession(plan, session.id)}
+                            >
+                              Start session
+                            </button>
+                          </article>
+                        ))}
+                      </section>
+                    ))}
+                  </div>
+                )}
+              </section>
             <section className="revision-panel" key={plan.id}>
               <h2>Your prepared sessions</h2>
               <div className="revision-plan-list">
@@ -1938,19 +2020,17 @@ export default function RevisionScreen(props: Props) {
                   <p className="eyebrow">Your review bank</p>
                   <h2 id="revision-queue-title">Next to revisit</h2>
                 </div>
-                <span>Tap a card for full details</span>
               </header>
               {latestQuestions.length > 0 && (
                 <section className="revision-queue-group" aria-labelledby="revision-question-queue-title">
                   <header className="revision-queue-group-heading">
                     <div>
                       <h3 id="revision-question-queue-title">Questions</h3>
-                      <p>Practice cards · {latestQuestions.length} in queue</p>
                     </div>
                     <span className="revision-queue-type-icon" aria-hidden="true">Q</span>
                   </header>
                   <div className="revision-question-queue">
-                    {latestQuestions.slice(0, 4).map(({ card }, index) => (
+                    {latestQuestions.map(({ card }, index) => (
                       <QuestionQueueCard
                         key={card.id}
                         card={card}
@@ -1969,12 +2049,11 @@ export default function RevisionScreen(props: Props) {
                   <header className="revision-queue-group-heading">
                     <div>
                       <h3 id="revision-fact-queue-title">Facts to recall</h3>
-                      <p>Recall history and review timing · {latestFacts.length} in queue</p>
                     </div>
                     <span className="revision-queue-type-icon is-fact" aria-hidden="true">F</span>
                   </header>
                   <div className="revision-fact-queue">
-                    {latestFacts.slice(0, 4).map(({ card }) => (
+                    {latestFacts.map(({ card }) => (
                       <FactQueueCard
                         key={card.id}
                         card={card}
@@ -1990,6 +2069,8 @@ export default function RevisionScreen(props: Props) {
                 </section>
               )}
             </section>
+          )}
+            </>
           )}
         </>
       )}
