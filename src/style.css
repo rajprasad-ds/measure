@@ -4404,3 +4404,264 @@ h1 {
   outline: 2px solid #a3ff3c;
   outline-offset: 2px;
 }
+
+
+/* Sequential question-revision feedback */
+.revision-feedback-flow {
+  display: grid;
+  gap: 16px;
+  width: min(100%, 820px);
+  margin: 0 auto;
+}
+.revision-feedback-progress {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px 12px;
+  color: #aaa;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.revision-feedback-progress-track {
+  grid-column: 1 / -1;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: #29292b;
+}
+.revision-feedback-progress-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #a3ff3c;
+  transition: width 220ms ease;
+}
+.revision-feedback-question,
+.revision-feedback-step {
+  min-width: 0;
+  padding: clamp(15px, 3vw, 22px);
+  border: 1px solid #29292d;
+  border-radius: 24px;
+  background: #080809;
+}
+.revision-feedback-question-heading,
+.revision-feedback-step-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 13px;
+}
+.revision-feedback-question-heading > span,
+.revision-feedback-step-heading > span {
+  color: #a3ff3c;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .12em;
+}
+.revision-feedback-question-heading strong {
+  color: #929292;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: right;
+}
+.revision-feedback-question > p {
+  margin: 0 0 12px;
+  color: #fff;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.revision-feedback-question-image,
+.revision-feedback-solution {
+  min-width: 0;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+.revision-feedback-question-image img,
+.revision-feedback-solution img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: min(48dvh, 520px);
+  height: auto;
+  object-fit: contain;
+  border-radius: 10px;
+}
+.revision-feedback-step-heading {
+  justify-content: flex-start;
+  margin-bottom: 8px;
+}
+.revision-feedback-step-heading h3,
+.revision-feedback-done h3,
+.revision-feedback-empty h3 {
+  margin: 0;
+  color: #fff;
+  font-size: 19px;
+}
+.revision-feedback-guidance,
+.revision-feedback-solution > p,
+.revision-feedback-no-facts p,
+.revision-feedback-done p {
+  margin: 0;
+  color: #999;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.revision-feedback-solution {
+  margin-top: 14px;
+  justify-items: stretch;
+  color: #ddd;
+  line-height: 1.6;
+}
+.revision-feedback-solution > p { margin: 0; }
+.revision-feedback-actions,
+.revision-feedback-navigation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 16px;
+}
+.revision-feedback-actions .start-button,
+.revision-feedback-navigation .start-button {
+  margin-left: auto;
+}
+.revision-linked-facts {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0;
+}
+.revision-linked-fact {
+  overflow: hidden;
+  border: 1px solid #303035;
+  border-radius: 18px;
+  background: #101012;
+  transition: border-color 160ms ease, background 160ms ease;
+}
+.revision-linked-fact.is-selected {
+  border-color: #a3ff3c;
+  background: #151a10;
+}
+.revision-linked-fact-row {
+  display: grid;
+  grid-template-columns: 66px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+}
+.revision-linked-fact-thumb {
+  width: 66px;
+  height: 66px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #222;
+}
+.revision-linked-fact-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.revision-linked-fact-copy {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.revision-linked-fact-copy strong {
+  overflow: hidden;
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+}
+.revision-linked-fact-copy span,
+.revision-linked-fact-copy small {
+  overflow: hidden;
+  color: #929292;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.revision-linked-fact-select {
+  min-width: 74px;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid #414147;
+  border-radius: 999px;
+  background: #202024;
+  color: #ddd;
+  font-size: 11px;
+  font-weight: 700;
+}
+.revision-linked-fact.is-selected .revision-linked-fact-select {
+  border-color: #a3ff3c;
+  background: #a3ff3c;
+  color: #080a05;
+}
+.revision-linked-fact-expand {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 13px;
+  border: 0;
+  border-top: 1px solid #29292d;
+  background: transparent;
+  color: #a3ff3c;
+  font-size: 12px;
+  text-align: left;
+}
+.revision-linked-fact-expand span { font-size: 18px; }
+.revision-linked-fact-content {
+  display: grid;
+  gap: 10px;
+  padding: 12px 13px 15px;
+  border-top: 1px solid #29292d;
+  color: #ddd;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.revision-linked-fact-content p { margin: 0; }
+.revision-linked-fact-content img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: 280px;
+  margin: 0 auto;
+  object-fit: contain;
+  border-radius: 9px;
+}
+.revision-feedback-no-facts,
+.revision-feedback-empty {
+  padding: 18px;
+  border: 1px dashed #39393e;
+  border-radius: 16px;
+  color: #ddd;
+}
+.revision-feedback-no-facts strong { font-size: 13px; }
+.revision-feedback-done { text-align: center; }
+.revision-feedback-done-mark {
+  display: inline-grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  margin-bottom: 10px;
+  border-radius: 50%;
+  background: #a3ff3c;
+  color: #080a05;
+  font-weight: 900;
+}
+@media (max-width: 440px) {
+  .revision-linked-fact-row {
+    grid-template-columns: 54px minmax(0, 1fr);
+    gap: 9px;
+  }
+  .revision-linked-fact-thumb { width: 54px; height: 54px; }
+  .revision-linked-fact-select {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .revision-feedback-progress-track span,
+  .revision-linked-fact { transition: none; }
+}
