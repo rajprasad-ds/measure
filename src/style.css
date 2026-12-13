@@ -4980,3 +4980,19 @@ h1 {
 @media (prefers-reduced-motion: reduce) {
   .revision-solution-flip-inner { transition: none; }
 }
+
+
+.revision-linked-fact-placeholder {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  background: #1c2416;
+  color: #a3ff3c;
+  font-size: 22px;
+  font-weight: 800;
+}
+.revision-panel:not(.revision-panel-solving) .revision-card .revision-session-image-viewport {
+  height: min(48dvh, 420px);
+  min-height: 160px;
+}
