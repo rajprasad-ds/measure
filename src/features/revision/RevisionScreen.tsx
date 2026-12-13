@@ -1721,6 +1721,7 @@ export default function RevisionScreen(props: Props) {
               onImageUploadComplete={onImageUploadComplete}
               initialSubjectId={feedbackQuestion.subjectId}
               initialChapterId={feedbackQuestion.chapterId}
+              initialTopicIds={feedbackQuestion.topicIds}
               initialQuestionId={feedbackQuestionId}
               activeQuestions={[{
                 id: feedbackQuestionId,
