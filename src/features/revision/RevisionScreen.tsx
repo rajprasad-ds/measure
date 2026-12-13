@@ -10,7 +10,7 @@ import type {
   QuestionFactLink,
 } from "../cards/types";
 import { getChapter, getSubject } from "../../syllabus";
-import { CAUSE_OPTIONS, type Cause } from "../../lib/causes";
+import { CAUSE_OPTIONS, getCauseLabel, type Cause } from "../../lib/causes";
 import CardImage from "../images/CardImage";
 import CardPicker from "../cards/CardPicker";
 import FactCardCreator from "../cards/FactCardCreator";
@@ -763,7 +763,7 @@ function ExpandedRevisionCard({
                   <p className="eyebrow">Revision history</p>
                   {questionHistory.slice(0, 5).map((review) => (
                     <p className="revision-detail-history-row" key={review.id}>
-                      <strong>{review.result.replace(/_/g, " ").replace(/^\w/, (letter) => letter.toUpperCase())}</strong>
+                      <strong>{review.result.replace(/_/g, " ").replace(/^\w/, (letter) => letter.toUpperCase())}{review.cause ? ` · ${getCauseLabel(review.cause)}` : ""}</strong>
                       <time>
                         {formatQueueDate(review.reviewedAt)}
                         {review.timeMs !== null ? ` · ${formatTime(review.timeMs / 1000)}` : ""}
