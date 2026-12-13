@@ -320,7 +320,12 @@ function toCloudSession(
       ended_at: segment.endedAt,
     })),
     feedback_submitted_at: record.feedbackSubmittedAt ?? null,
-    planned_duration_minutes: record.plannedDurationMinutes,
+    // Supabase stores planned_duration_minutes as an integer. Older local
+    // sessions may still contain fractional estimates, so normalize them at
+    // the sync boundary without changing the locally stored session.
+    planned_duration_minutes: Number.isFinite(record.plannedDurationMinutes)
+      ? Math.max(0, Math.ceil(record.plannedDurationMinutes))
+      : 0,
     status: record.status,
     session_kind: record.sessionKind ?? "practice",
     right_count: record.rightCount,
