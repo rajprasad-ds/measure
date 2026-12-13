@@ -4,6 +4,7 @@ import { AnimatePresence, animate, motion, useMotionValue, useMotionValueEvent, 
 import { database, type AttemptRecord, type SessionRecord } from "../../database";
 import type {
   FactCard,
+  FactCardInput,
   FactReviewRecord,
   QuestionCard,
   QuestionFactLink,
@@ -11,6 +12,8 @@ import type {
 import { getChapter, getSubject } from "../../syllabus";
 import { CAUSE_OPTIONS, type Cause } from "../../lib/causes";
 import CardImage from "../images/CardImage";
+import CardPicker from "../cards/CardPicker";
+import FactCardCreator from "../cards/FactCardCreator";
 import MainNavigation from "../navigation/MainNavigation";
 import { getLocalDateKey } from "../study-interval/studyInterval";
 import type { ResolvedStudyInterval } from "../study-interval/studyInterval";
@@ -50,6 +53,9 @@ type Props = {
   remainingStudyMinutes: number;
   onNavigate: (tab: "practice" | "revision" | "cards" | "history" | "sync") => void;
   onConnectDrive: () => Promise<boolean>;
+  onCreateLinkedFact: (input: FactCardInput, questionId: string) => Promise<FactCard>;
+  onLinkFact: (questionId: string, factId: string) => Promise<void>;
+  onImageUploadComplete: () => void;
   onCommitted: () => Promise<void>;
 };
 
@@ -914,12 +920,17 @@ export default function RevisionScreen(props: Props) {
     remainingStudyMinutes,
     onNavigate,
     onConnectDrive,
+    onCreateLinkedFact,
+    onLinkFact,
+    onImageUploadComplete,
     onCommitted,
   } = props;
   const [plans, setPlans] = useState<RevisionPlanRecord[]>([]);
   const [active, setActive] = useState<ActiveRevisionSnapshot | null>(null);
   const [selectedCard, setSelectedCard] = useState<SelectedRevisionCard | null>(null);
   const [requestedMinutes, setRequestedMinutes] = useState(30);
+  const [showFactCreator, setShowFactCreator] = useState(false);
+  const [showFactSearch, setShowFactSearch] = useState(false);
   const [feedbackIndex, setFeedbackIndex] = useState(0);
   const [feedbackStep, setFeedbackStep] = useState<"solution" | "result" | "cause" | "facts" | "done">("solution");
   const [now, setNow] = useState(Date.now());
@@ -1662,7 +1673,51 @@ export default function RevisionScreen(props: Props) {
                       ) : (
                         <div className="revision-feedback-no-facts"><strong>No fact cards are linked to this question yet.</strong><p>You can still finish this review.</p></div>
                       )}
-                      <button type="button" className="account-text-button" onClick={() => setError("The all-cards chapter search will be connected as the next part of this flow.")}>Search all fact cards in this chapter</button>
+                      <button
+                        type="button"
+                        className="account-text-button"
+                        onClick={() => setShowFactSearch((visible) => !visible)}
+                      >
+                        {showFactSearch ? "Hide card search" : "Search all fact cards in this chapter"}
+                      </button>
+                      {showFactSearch && (
+                        <div className="revision-fact-search">
+                          <CardPicker
+                            label="Find an existing fact card"
+                            placeholder="Search by fact, formula, or topic"
+                            options={facts
+                              .filter((fact) =>
+                                !fact.deletedAt &&
+                                fact.subjectId === feedbackQuestion.subjectId &&
+                                fact.chapterId === feedbackQuestion.chapterId &&
+                                !links.some((link) =>
+                                  link.questionId === feedbackQuestionId &&
+                                  link.factId === fact.id &&
+                                  !link.deletedAt,
+                                ),
+                              )
+                              .map((fact) => ({
+                                id: fact.id,
+                                label: fact.promptText || `${fact.kind} card`,
+                                detail: getTopicNames(fact).join(" · ") || getCardLocation(fact),
+                              }))}
+                            onSelect={(option) => {
+                              void onLinkFact(feedbackQuestionId, option.id)
+                                .then(() => toggleForgottenFact(feedbackQuestionId, option.id))
+                                .then(() => onCommitted())
+                                .then(() => setShowFactSearch(false))
+                                .catch(reportError);
+                            }}
+                          />
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        className="account-secondary-button revision-create-fact-button"
+                        onClick={() => setShowFactCreator(true)}
+                      >
+                        Create a new fact card
+                      </button>
                     </section>
                   )}
                   {feedbackStep === "done" && (
@@ -1702,6 +1757,43 @@ export default function RevisionScreen(props: Props) {
             </>
           )}
         </section>
+      {showFactCreator && active?.kind === "question_revision" && feedbackQuestion && feedbackQuestionId && (
+        <div className="revision-fact-creator-backdrop" role="presentation">
+          <section className="revision-fact-creator-sheet" role="dialog" aria-modal="true" aria-label="Create a fact card">
+            <div className="revision-fact-creator-header">
+              <div>
+                <p className="eyebrow">LINKED TO THIS QUESTION</p>
+                <h2>Create fact card</h2>
+              </div>
+              <button type="button" className="account-secondary-button" onClick={() => setShowFactCreator(false)}>
+                Close
+              </button>
+            </div>
+            <FactCardCreator
+              userId={userId}
+              onImageUploadComplete={onImageUploadComplete}
+              initialSubjectId={feedbackQuestion.subjectId}
+              initialChapterId={feedbackQuestion.chapterId}
+              initialQuestionId={feedbackQuestionId}
+              activeQuestions={[{
+                id: feedbackQuestionId,
+                promptText: feedbackQuestion.promptText,
+                chapterId: feedbackQuestion.chapterId,
+              }]}
+              onCreate={(input) => onCreateLinkedFact(input, feedbackQuestionId)}
+              onCreateLinked={(input) => onCreateLinkedFact(input, feedbackQuestionId)}
+              onDone={(card) => {
+                setShowFactCreator(false);
+                void onCommitted()
+                  .then(() => toggleForgottenFact(feedbackQuestionId, card.id))
+                  .then(() => setFeedbackStep("facts"))
+                  .catch(reportError);
+              }}
+              onError={setError}
+            />
+          </section>
+        </div>
+      )}
       ) : active?.kind === "fact_revision" ? (
         <section className="revision-panel" aria-live="polite">
           <div className="revision-session-heading">
