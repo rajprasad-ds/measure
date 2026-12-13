@@ -1656,12 +1656,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   scrollbar-width: thin;
   scrollbar-color: #454548 transparent;
   padding-right: 3px;
-}
-.revision-question-queue {
-  grid-template-columns: minmax(0, 1fr);
-}
-.revision-fact-queue {
   align-content: start;
+  grid-auto-rows: max-content;
+  box-sizing: border-box;
 }
 @media (max-width: 380px) {
   .revision-sessions-panel .revision-plan-item {
