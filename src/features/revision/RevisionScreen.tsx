@@ -1310,73 +1310,6 @@ export default function RevisionScreen(props: Props) {
     setActive(updated);
   }
 
-  async function addNewForgottenFact(
-    event: FormEvent<HTMLFormElement>,
-    questionId: string,
-  ) {
-    event.preventDefault();
-    const input = newFactInputs[questionId] ?? { promptText: "", contentText: "" };
-    const promptText = input.promptText.trim();
-    const contentText = input.contentText.trim();
-    if (!promptText || !contentText) {
-      setError("Enter both a recall prompt and its answer.");
-      return;
-    }
-    const updated = await updateActiveRevision(userId, (current) => {
-      if (current.kind !== "question_revision") return current;
-      const newFactDraftsByQuestionId = {
-        ...current.newFactDraftsByQuestionId,
-        [questionId]: [
-          ...(current.newFactDraftsByQuestionId[questionId] ?? []),
-          { promptText, contentText },
-        ],
-      };
-      return { ...current, newFactDraftsByQuestionId };
-    });
-    setActive(updated);
-    setNewFactInputs((current) => ({
-      ...current,
-      [questionId]: { promptText: "", contentText: "" },
-    }));
-    setError(null);
-  }
-
-  async function removeNewForgottenFact(questionId: string, index: number) {
-    const updated = await updateActiveRevision(userId, (current) => {
-      if (current.kind !== "question_revision") return current;
-      const newFactDraftsByQuestionId = {
-        ...current.newFactDraftsByQuestionId,
-        [questionId]: (current.newFactDraftsByQuestionId[questionId] ?? [])
-          .filter((_, draftIndex) => draftIndex !== index),
-      };
-      return { ...current, newFactDraftsByQuestionId };
-    });
-    setActive(updated);
-  }
-
-  async function finishQuestionFeedback() {
-    if (!active || active.kind !== "question_revision") return;
-    setIsWorking(true);
-    setError(null);
-    try {
-      const record = await submitQuestionRevisionFeedback(userId, {
-        endedEarly: active.endedEarly,
-        feedbackByQuestionId: active.feedbackByQuestionId,
-        forgottenFactIdsByQuestionId: active.forgottenFactIdsByQuestionId,
-        causeByQuestionId: active.causeByQuestionId,
-        newFactDraftsByQuestionId: active.newFactDraftsByQuestionId,
-      });
-      setActive(null);
-      await onCommitted();
-      await refresh();
-      void record;
-    } catch (cause) {
-      reportError(cause);
-    } finally {
-      setIsWorking(false);
-    }
-  }
-
   async function revealFact() {
     if (!active || active.kind !== "fact_revision" || !currentFactId) return;
     const updated = await updateActiveRevision(userId, (current) =>
@@ -2066,7 +1999,7 @@ export default function RevisionScreen(props: Props) {
         </AnimatePresence>,
         document.body,
       )}
-      {!(active?.kind === "question_revision" && active.phase === "solving") && {!(active?.kind === "question_revision" && active.phase === "solving") && <MainNavigation activeTab="revision" onNavigate={onNavigate} />}}
+      {!(active?.kind === "question_revision" && active.phase === "solving") && <MainNavigation activeTab="revision" onNavigate={onNavigate} />}
     </main>
   );
 }
