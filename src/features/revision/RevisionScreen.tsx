@@ -1961,58 +1961,6 @@ export default function RevisionScreen(props: Props) {
                   </div>
                 )}
               </section>
-            <section className="revision-panel" key={plan.id}>
-              <h2>Your prepared sessions</h2>
-              <div className="revision-plan-list">
-                {plan.sessions.length === 0 ? (
-                  <p>No eligible cards fit the requested revision time.</p>
-                ) : plan.sessions.map((session, index) => (
-                  <article className="revision-plan-item" key={session.id}>
-                    <div>
-                      <p className="eyebrow">{session.kind === "question_revision" ? "Questions" : "Fact cards"}</p>
-                      <h3>
-                        {formatPlannedDuration(session.plannedDurationMinutes)} ·{" "}
-                        {session.kind === "question_revision" ? session.questionIds.length : session.factIds.length} cards
-                      </h3>
-                      <p>
-                        {session.kind === "question_revision"
-                          ? session.questionIds.slice(0, 3)
-                              .map((id) => questionById.get(id))
-                              .filter((card): card is QuestionCard => Boolean(card))
-                              .map(getCardLocation)
-                              .join(" · ")
-                          : session.factIds.slice(0, 3)
-                              .map((id) => factById.get(id))
-                              .filter((card): card is FactCard => Boolean(card))
-                              .map(getCardLocation)
-                              .join(" · ")}
-                      </p>
-                      <details>
-                        <summary>Why these cards?</summary>
-                        <ul>
-                          {Object.entries(session.explanationByCardId).slice(0, 5).map(([id, reason]) => (
-                            <li key={id}>{reason}</li>
-                          ))}
-                        </ul>
-                      </details>
-                    </div>
-                    {session.status === "completed" ? (
-                      <span className="revision-completed-label">Completed</span>
-                    ) : (
-                      <button
-                        type="button"
-                        className="account-secondary-button"
-                        disabled={isWorking || Boolean(active)}
-                        onClick={() => void beginSession(plan, session.id)}
-                      >
-                        Start session {index + 1}
-                      </button>
-                    )}
-                  </article>
-                ))}
-              </div>
-            </section>
-          ))}
           {latestQuestions.length + latestFacts.length > 0 && (
             <section className="revision-queue-panel" aria-labelledby="revision-queue-title">
               <header className="revision-queue-heading">
