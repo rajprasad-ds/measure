@@ -1533,7 +1533,7 @@ export default function RevisionScreen(props: Props) {
               <article className="revision-card revision-session-question">
                 {currentQuestion?.promptText && <p>{currentQuestion.promptText}</p>}
                 <div className="revision-session-image-viewport">
-                  <CardImage imageId={currentQuestion?.promptImageId} alt="Question prompt" onConnectDrive={onConnectDrive} />
+                  <CardImage imageId={currentQuestion?.promptImageId} alt="Question prompt" onConnectDrive={onConnectDrive} zoomable />
                 </div>
               </article>
               <div className="revision-actions">
@@ -1595,14 +1595,14 @@ export default function RevisionScreen(props: Props) {
                       <div className="revision-solution-flip">
                         <div className={`revision-solution-flip-inner${solutionRevealed ? " is-revealed" : ""}`}>
                           <div className="revision-solution-flip-face revision-solution-flip-front">
-                            {feedbackQuestion.promptImageId && <CardImage imageId={feedbackQuestion.promptImageId} alt="Question prompt" onConnectDrive={onConnectDrive} />}
+                            {feedbackQuestion.promptImageId && <CardImage imageId={feedbackQuestion.promptImageId} alt="Question prompt" onConnectDrive={onConnectDrive} zoomable />}
                             <div className="revision-solution-hidden-mark">?</div>
                             <strong>Tap reveal to see the solution</strong>
                           </div>
                           <div className="revision-solution-flip-face revision-solution-flip-back">
                             {feedbackQuestion.solutionText && <p>{feedbackQuestion.solutionText}</p>}
                             {(feedbackQuestion.solutionImageIds ?? (feedbackQuestion.solutionImageId ? [feedbackQuestion.solutionImageId] : [])).map((imageId) => (
-                              <CardImage key={imageId} imageId={imageId} alt="Question solution" onConnectDrive={onConnectDrive} />
+                              <CardImage key={imageId} imageId={imageId} alt="Question solution" onConnectDrive={onConnectDrive} zoomable />
                             ))}
                             {feedbackQuestion.keyInsight && <p><strong>Key insight:</strong> {feedbackQuestion.keyInsight}</p>}
                             {!feedbackQuestion.solutionText && !(feedbackQuestion.solutionImageIds?.length || feedbackQuestion.solutionImageId) && <p>No solution has been added to this question card yet.</p>}
@@ -1800,11 +1800,11 @@ export default function RevisionScreen(props: Props) {
           )}
           <article className="revision-card">
             <p>{currentFact?.promptText || "Recall the fact shown on the card."}</p>
-            <div className="revision-session-image-viewport"><CardImage imageId={currentFact?.promptImageId} alt="Fact-card recall prompt" onConnectDrive={onConnectDrive} /></div>
+            <div className="revision-session-image-viewport"><CardImage imageId={currentFact?.promptImageId} alt="Fact-card recall prompt" onConnectDrive={onConnectDrive} zoomable /></div>
             {isFactRevealed && (
               <div className="revision-solution">
                 {currentFact?.contentText && <p>{currentFact.contentText}</p>}
-                <div className="revision-session-image-viewport"><CardImage imageId={currentFact?.contentImageId} alt="Fact-card answer" onConnectDrive={onConnectDrive} /></div>
+                <div className="revision-session-image-viewport"><CardImage imageId={currentFact?.contentImageId} alt="Fact-card answer" onConnectDrive={onConnectDrive} zoomable /></div>
                 {currentFact?.wrongBelief && <p><strong>Common trap:</strong> {currentFact.wrongBelief}</p>}
               </div>
             )}
