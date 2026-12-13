@@ -858,6 +858,47 @@ function ExpandedRevisionCard({
   );
 }
 
+
+function RevisionLinkedFactOption({
+  card,
+  selected,
+  onToggle,
+}: {
+  card: FactCard;
+  selected: boolean;
+  onToggle: () => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const topics = getTopicNames(card);
+  return (
+    <article className={`revision-linked-fact${selected ? " is-selected" : ""}`}>
+      <div className="revision-linked-fact-row">
+        <div className="revision-linked-fact-thumb">
+          <CardImage imageId={card.promptImageId} alt="Fact card prompt" />
+        </div>
+        <div className="revision-linked-fact-copy">
+          <strong>{card.promptText || `${card.kind} card`}</strong>
+          <span>{getCardLocation(card)}</span>
+          <small>{topics.slice(0, 2).join(" · ") || "No topics tagged"}</small>
+        </div>
+        <button type="button" className="revision-linked-fact-select" aria-pressed={selected} onClick={onToggle}>
+          {selected ? "Selected" : "Select"}
+        </button>
+      </div>
+      <button type="button" className="revision-linked-fact-expand" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
+        {expanded ? "Hide card content" : "Preview card"}<span aria-hidden="true">{expanded ? "−" : "+"}</span>
+      </button>
+      {expanded && (
+        <div className="revision-linked-fact-content">
+          {card.contentText && <p>{card.contentText}</p>}
+          {card.contentImageId && <CardImage imageId={card.contentImageId} alt="Fact card answer" />}
+          {!card.contentText && !card.contentImageId && <p>This card has no saved answer content.</p>}
+        </div>
+      )}
+    </article>
+  );
+}
+
 export default function RevisionScreen(props: Props) {
   const {
     userId,
@@ -878,9 +919,8 @@ export default function RevisionScreen(props: Props) {
   const [active, setActive] = useState<ActiveRevisionSnapshot | null>(null);
   const [selectedCard, setSelectedCard] = useState<SelectedRevisionCard | null>(null);
   const [requestedMinutes, setRequestedMinutes] = useState(30);
-  const [newFactInputs, setNewFactInputs] = useState<
-    Record<string, { promptText: string; contentText: string }>
-  >({});
+  const [feedbackIndex, setFeedbackIndex] = useState(0);
+  const [feedbackStep, setFeedbackStep] = useState<"solution" | "result" | "facts" | "done">("solution");
   const [now, setNow] = useState(Date.now());
   const [isLoading, setIsLoading] = useState(true);
   const [isWorking, setIsWorking] = useState(false);
@@ -1404,6 +1444,27 @@ export default function RevisionScreen(props: Props) {
     await chooseQuestionResult(questionId, result);
   }
 
+  const feedbackQuestionId = timedQuestionIds[feedbackIndex];
+  const feedbackQuestion = feedbackQuestionId ? questionById.get(feedbackQuestionId) : undefined;
+  const feedbackTimeMs = feedbackQuestionId && active?.kind === "question_revision"
+    ? active.timeByQuestionId[feedbackQuestionId] ?? 0 : 0;
+  const feedbackResult = feedbackQuestionId && active?.kind === "question_revision"
+    ? active.feedbackByQuestionId[feedbackQuestionId] : undefined;
+  const feedbackForgotten = feedbackQuestionId && active?.kind === "question_revision"
+    ? active.forgottenFactIdsByQuestionId[feedbackQuestionId] ?? [] : [];
+  const feedbackFacts = feedbackQuestionId
+    ? links.filter((link) => link.questionId === feedbackQuestionId && !link.deletedAt)
+        .map((link) => factById.get(link.factId))
+        .filter((fact): fact is FactCard => Boolean(fact && !fact.deletedAt))
+    : [];
+
+  useEffect(() => {
+    if (active?.kind === "question_revision" && active.phase === "feedback") {
+      setFeedbackIndex(0);
+      setFeedbackStep("solution");
+    }
+  }, [active?.kind, active?.phase]);
+
   const allAttemptedQuestionsRated =
     active?.kind === "question_revision" &&
     timedQuestionIds.every((id) => Boolean(active.feedbackByQuestionId[id]));
@@ -1489,143 +1550,106 @@ export default function RevisionScreen(props: Props) {
             </>
           ) : (
             <>
-              <p className="revision-note">
-                {active.endedEarly
-                  ? "You ended early. Questions with no recorded time remain unattempted."
-                  : "The timer ended. Review every question you spent time on."}
-              </p>
-              {active.questionIds.map((questionId) => {
-                const question = questionById.get(questionId);
-                const timeMs = active.timeByQuestionId[questionId] ?? 0;
-                if (timeMs <= 0) {
-                  return (
-                    <article className="revision-card is-unattempted" key={questionId}>
-                      <strong>Unattempted</strong>
-                      <p>{getCardText(question)}</p>
-                      <CardImage imageId={question?.promptImageId} alt="Question prompt" />
-                    </article>
-                  );
-                }
-                const result = active.feedbackByQuestionId[questionId];
-                const forgotten = active.forgottenFactIdsByQuestionId[questionId] ?? [];
-                const questionLinks = links.filter(
-                  (link) => link.questionId === questionId && !link.deletedAt,
-                );
-                const questionFacts = questionLinks
-                  .map((link) => factById.get(link.factId))
-                  .filter((fact): fact is FactCard => Boolean(fact && !fact.deletedAt));
-                return (
-                  <article className="revision-feedback-card" key={questionId}>
-                    <div className="revision-card">
-                      <p>{getCardText(question)}</p>
-                      <CardImage imageId={question?.promptImageId} alt="Question prompt" />
+              {timedQuestionIds.length === 0 ? (
+                <div className="revision-feedback-empty">
+                  <h3>No attempted questions</h3>
+                  <p>There is no question feedback to record for this session.</p>
+                  <button type="button" className="start-button" disabled={isWorking} onClick={() => void finishQuestionFeedback()}>
+                    Finish session
+                  </button>
+                </div>
+              ) : feedbackQuestionId && feedbackQuestion ? (
+                <div className="revision-feedback-flow">
+                  <div className="revision-feedback-progress">
+                    <span>Question {feedbackIndex + 1} of {timedQuestionIds.length}</span>
+                    <span>{formatTime(feedbackTimeMs / 1000)} spent</span>
+                    <div className="revision-feedback-progress-track">
+                      <span style={{ width: `${((feedbackIndex + 1) / timedQuestionIds.length) * 100}%` }} />
                     </div>
-                    <div className="revision-solution">
-                      <h3>Solution</h3>
-                      {question?.solutionText && <p>{question.solutionText}</p>}
-                      {(question?.solutionImageIds ??
-                        (question?.solutionImageId ? [question.solutionImageId] : [])
-                      ).map((imageId) => (
-                        <CardImage key={imageId} imageId={imageId} alt="Question solution" />
-                      ))}
-                      {question?.keyInsight && <p><strong>Key insight:</strong> {question.keyInsight}</p>}
+                  </div>
+                  <article className="revision-feedback-question">
+                    <div className="revision-feedback-question-heading">
+                      <span>QUESTION</span><strong>{getCardLocation(feedbackQuestion)}</strong>
                     </div>
-                    <p className="revision-progress">
-                      Time: {formatTime(timeMs / 1000)}
-                    </p>
-                    <div className="revision-rating-grid" aria-label="Question outcome">
-                      {QUESTION_RESULTS.map((option) => (
-                        <button
-                          key={option.value}
-                          type="button"
-                          className={result === option.value ? "selected" : ""}
-                          aria-pressed={result === option.value}
-                          onClick={() => void updateQuestionFeedback(questionId, option.value).catch(reportError)}
-                        >
-                          {option.label}
-                        </button>
-                      ))}
+                    <p>{getCardText(feedbackQuestion)}</p>
+                    <div className="revision-feedback-question-image">
+                      <CardImage imageId={feedbackQuestion.promptImageId} alt="Question prompt" />
                     </div>
-                    {(result === "wrong" || result === "couldnt_solve") && (
-                      <fieldset className="revision-forgotten-facts">
-                        <legend>Which linked facts did you forget? (optional)</legend>
-                        {questionFacts.length === 0 ? (
-                          <p>No linked fact cards yet.</p>
-                        ) : questionFacts.map((fact) => (
-                          <label key={fact.id}>
-                            <input
-                              type="checkbox"
-                              checked={forgotten.includes(fact.id)}
-                              onChange={() => void toggleForgottenFact(questionId, fact.id).catch(reportError)}
-                            />
-                            <span>{fact.promptText || fact.contentText}</span>
-                          </label>
-                        ))}
-                        {(active.newFactDraftsByQuestionId[questionId] ?? []).map(
-                          (draft, index) => (
-                            <div className="revision-new-fact" key={`${questionId}-${index}`}>
-                              <span>New forgotten fact: {draft.promptText}</span>
-                              <button
-                                type="button"
-                                className="account-text-button"
-                                onClick={() => void removeNewForgottenFact(questionId, index).catch(reportError)}
-                              >
-                                Remove
-                              </button>
-                            </div>
-                          ),
-                        )}
-                        <form
-                          className="revision-new-fact-form"
-                          onSubmit={(event) => void addNewForgottenFact(event, questionId).catch(reportError)}
-                        >
-                          <label>
-                            New fact prompt
-                            <input
-                              value={newFactInputs[questionId]?.promptText ?? ""}
-                              onChange={(event) => setNewFactInputs((current) => ({
-                                ...current,
-                                [questionId]: {
-                                  ...current[questionId],
-                                  promptText: event.target.value,
-                                  contentText: current[questionId]?.contentText ?? "",
-                                },
-                              }))}
-                            />
-                          </label>
-                          <label>
-                            Answer
-                            <textarea
-                              value={newFactInputs[questionId]?.contentText ?? ""}
-                              onChange={(event) => setNewFactInputs((current) => ({
-                                ...current,
-                                [questionId]: {
-                                  ...current[questionId],
-                                  promptText: current[questionId]?.promptText ?? "",
-                                  contentText: event.target.value,
-                                },
-                              }))}
-                            />
-                          </label>
-                          <button type="submit" className="account-secondary-button">
-                            Add as forgotten
-                          </button>
-                        </form>
-                      </fieldset>
-                    )}
                   </article>
-                );
-              })}
-              <button
-                type="button"
-                className="start-button"
-                disabled={!allAttemptedQuestionsRated || isWorking}
-                onClick={() => void finishQuestionFeedback()}
-              >
-                {isWorking ? "Saving reviews…" : "Save revision feedback"}
-              </button>
-            </>
-          )}
+                  {feedbackStep === "solution" && (
+                    <section className="revision-feedback-step" aria-live="polite">
+                      <div className="revision-feedback-step-heading"><span>STEP 1</span><h3>Review the solution</h3></div>
+                      <p className="revision-feedback-guidance">Take a moment to compare your approach with the solution.</p>
+                      <div className="revision-feedback-solution">
+                        {feedbackQuestion.solutionText && <p>{feedbackQuestion.solutionText}</p>}
+                        {(feedbackQuestion.solutionImageIds ?? (feedbackQuestion.solutionImageId ? [feedbackQuestion.solutionImageId] : [])).map((imageId) => (
+                          <CardImage key={imageId} imageId={imageId} alt="Question solution" />
+                        ))}
+                        {feedbackQuestion.keyInsight && <p><strong>Key insight:</strong> {feedbackQuestion.keyInsight}</p>}
+                        {!feedbackQuestion.solutionText && !(feedbackQuestion.solutionImageIds?.length || feedbackQuestion.solutionImageId) && <p>No solution has been added to this question card yet.</p>}
+                      </div>
+                      <div className="revision-feedback-actions">
+                        <button type="button" className="start-button" onClick={() => setFeedbackStep("result")}>Continue to outcome</button>
+                      </div>
+                    </section>
+                  )}
+                  {feedbackStep === "result" && (
+                    <section className="revision-feedback-step" aria-live="polite">
+                      <div className="revision-feedback-step-heading"><span>STEP 2</span><h3>How did you do?</h3></div>
+                      <div className="revision-rating-grid" aria-label="Question outcome">
+                        {QUESTION_RESULTS.map((option) => (
+                          <button key={option.value} type="button" className={feedbackResult === option.value ? "selected" : ""} aria-pressed={feedbackResult === option.value}
+                            onClick={() => void updateQuestionFeedback(feedbackQuestionId, option.value).then(() => setFeedbackStep(option.value === "wrong" || option.value === "couldnt_solve" ? "facts" : "done")).catch(reportError)}>
+                            {option.label}
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                  {feedbackStep === "facts" && (
+                    <section className="revision-feedback-step" aria-live="polite">
+                      <div className="revision-feedback-step-heading"><span>STEP 3</span><h3>Which fact did you miss?</h3></div>
+                      <p className="revision-feedback-guidance">Select the linked fact cards you had forgotten. Open a card to inspect its prompt and answer.</p>
+                      {feedbackFacts.length > 0 ? (
+                        <div className="revision-linked-facts">
+                          {feedbackFacts.map((fact) => (
+                            <RevisionLinkedFactOption key={fact.id} card={fact} selected={feedbackForgotten.includes(fact.id)}
+                              onToggle={() => void toggleForgottenFact(feedbackQuestionId, fact.id).catch(reportError)} />
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="revision-feedback-no-facts"><strong>No fact cards are linked to this question yet.</strong><p>You can still finish this review.</p></div>
+                      )}
+                      <button type="button" className="account-text-button" onClick={() => setError("The all-cards chapter search will be connected as the next part of this flow.")}>Search all fact cards in this chapter</button>
+                    </section>
+                  )}
+                  {feedbackStep === "done" && (
+                    <section className="revision-feedback-step revision-feedback-done" aria-live="polite">
+                      <span className="revision-feedback-done-mark">✓</span><h3>Feedback recorded</h3>
+                      <p>{feedbackResult === "right" || feedbackResult === "right_slow" ? "Your outcome is saved for this question." : "Your outcome and forgotten facts are saved for this question."}</p>
+                    </section>
+                  )}
+                  <div className="revision-feedback-navigation">
+                    <button type="button" className="account-secondary-button" disabled={feedbackStep === "solution" || isWorking}
+                      onClick={() => setFeedbackStep(feedbackStep === "done" ? (feedbackResult === "wrong" || feedbackResult === "couldnt_solve" ? "facts" : "result") : feedbackStep === "facts" ? "result" : "solution")}>Back</button>
+                    {feedbackStep === "facts" && <button type="button" className="start-button" onClick={() => setFeedbackStep("done")}>Continue</button>}
+                    {feedbackStep === "done" && (
+                      <button type="button" className="start-button" disabled={isWorking}
+                        onClick={() => {
+                          if (feedbackIndex < timedQuestionIds.length - 1) {
+                            setFeedbackIndex((index) => index + 1);
+                            setFeedbackStep("solution");
+                          } else {
+                            void finishQuestionFeedback();
+                          }
+                        }}>
+                        {feedbackIndex < timedQuestionIds.length - 1 ? "Next question" : "Save revision feedback"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : null}
+
         </section>
       ) : active?.kind === "fact_revision" ? (
         <section className="revision-panel" aria-live="polite">
