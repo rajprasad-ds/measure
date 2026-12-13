@@ -400,6 +400,9 @@ export async function submitQuestionRevisionFeedback(
           cause === "missing_fact"
             ? options.newFactDraftsByQuestionId[questionId] ?? []
             : [];
+        if (cause === "missing_fact" && forgottenIds.length === 0 && newFactDrafts.length === 0) {
+          throw new Error("Select a forgotten fact card or create one before continuing.");
+        }
         const linkedFactIds = new Set(
           links
             .filter(
