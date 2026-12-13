@@ -936,6 +936,7 @@ export default function RevisionScreen(props: Props) {
   const [solutionRevealed, setSolutionRevealed] = useState(false);
   const [feedbackIndex, setFeedbackIndex] = useState(0);
   const [feedbackStep, setFeedbackStep] = useState<"solution" | "result" | "cause" | "facts" | "done">("solution");
+  const [feedbackDirection, setFeedbackDirection] = useState<"forward" | "back">("forward");
   const [now, setNow] = useState(Date.now());
   const [isLoading, setIsLoading] = useState(true);
   const [isWorking, setIsWorking] = useState(false);
@@ -1453,9 +1454,18 @@ export default function RevisionScreen(props: Props) {
     if (active?.kind === "question_revision" && active.phase === "feedback") {
       setFeedbackIndex(0);
       setFeedbackStep("solution");
+      setFeedbackDirection("forward");
       setSolutionRevealed(false);
     }
   }, [active?.kind, active?.kind === "question_revision" ? active.phase : null]);
+
+  function moveFeedbackStep(
+    next: "solution" | "result" | "cause" | "facts" | "done",
+    direction: "forward" | "back" = "forward",
+  ) {
+    setFeedbackDirection(direction);
+    setFeedbackStep(next);
+  }
 
   const isFactRevealed =
     active?.kind === "fact_revision" &&
@@ -1562,6 +1572,7 @@ export default function RevisionScreen(props: Props) {
                     </div>
                     <p>{getCardText(feedbackQuestion)}</p>
                   </article>
+                  <div className="feedback-step-panel" key={feedbackStep} data-direction={feedbackDirection}>
                   {feedbackStep === "solution" && (
                     <section className="revision-feedback-step" aria-live="polite">
                       <div className="revision-feedback-step-heading"><span>STEP 1</span><h3>Review the solution</h3></div>
@@ -1587,7 +1598,7 @@ export default function RevisionScreen(props: Props) {
                         {!solutionRevealed ? (
                           <button type="button" className="start-button" onClick={() => setSolutionRevealed(true)}>Reveal solution</button>
                         ) : (
-                          <button type="button" className="start-button" onClick={() => setFeedbackStep("result")}>Continue to outcome</button>
+                          <button type="button" className="start-button" onClick={() => moveFeedbackStep("result")}>Continue to outcome</button>
                         )}
                       </div>
                     </section>
@@ -1598,7 +1609,7 @@ export default function RevisionScreen(props: Props) {
                       <div className="revision-rating-grid" aria-label="Question outcome">
                         {QUESTION_RESULTS.map((option) => (
                           <button key={option.value} type="button" className={feedbackResult === option.value ? "selected" : ""} aria-pressed={feedbackResult === option.value}
-                            onClick={() => void updateQuestionFeedback(feedbackQuestionId, option.value).then(() => setFeedbackStep(option.value === "wrong" || option.value === "couldnt_solve" ? "cause" : "done")).catch(reportError)}>
+                            onClick={() => void updateQuestionFeedback(feedbackQuestionId, option.value).then(() => moveFeedbackStep(option.value === "wrong" || option.value === "couldnt_solve" ? "cause" : "done")).catch(reportError)}>
                             {option.label}
                           </button>
                         ))}
@@ -1616,7 +1627,7 @@ export default function RevisionScreen(props: Props) {
                             className={feedbackCause === option.value ? "selected" : ""}
                             aria-pressed={feedbackCause === option.value}
                             onClick={() => void chooseQuestionCause(feedbackQuestionId, option.value)
-                              .then(() => setFeedbackStep(option.value === "missing_fact" ? "facts" : "done"))
+                              .then(() => moveFeedbackStep(option.value === "missing_fact" ? "facts" : "done"))
                               .catch(reportError)}
                           >
                             {option.label}
@@ -1693,9 +1704,10 @@ export default function RevisionScreen(props: Props) {
                       <p>{feedbackResult === "right" || feedbackResult === "right_slow" ? "Your outcome is saved for this question." : "Your outcome and forgotten facts are saved for this question."}</p>
                     </section>
                   )}
+                  </div>
                   <div className="revision-feedback-navigation">
                     <button type="button" className="account-secondary-button" disabled={feedbackStep === "solution" || isWorking}
-                      onClick={() => setFeedbackStep(
+                      onClick={() => moveFeedbackStep(
                         feedbackStep === "done"
                           ? (feedbackResult === "wrong" || feedbackResult === "couldnt_solve"
                             ? (feedbackCause === "missing_fact" ? "facts" : "cause")
@@ -1703,13 +1715,14 @@ export default function RevisionScreen(props: Props) {
                           : feedbackStep === "facts" ? "cause"
                           : feedbackStep === "cause" ? "result"
                           : "solution",
+                        "back",
                       )}>Back</button>
                     {feedbackStep === "facts" && (
                       <button
                         type="button"
                         className="start-button"
                         disabled={feedbackForgotten.length === 0}
-                        onClick={() => setFeedbackStep("done")}
+                        onClick={() => moveFeedbackStep("done")}
                       >
                         Continue
                       </button>
@@ -1719,7 +1732,7 @@ export default function RevisionScreen(props: Props) {
                         onClick={() => {
                           if (feedbackIndex < timedQuestionIds.length - 1) {
                             setFeedbackIndex((index) => index + 1);
-                            setFeedbackStep("solution");
+                            moveFeedbackStep("solution");
                             setSolutionRevealed(false);
                             setShowFactSearch(false);
                           } else {
@@ -2003,7 +2016,7 @@ export default function RevisionScreen(props: Props) {
                 setShowFactCreator(false);
                 void onCommitted()
                   .then(() => toggleForgottenFact(feedbackQuestionId, card.id))
-                  .then(() => setFeedbackStep("facts"))
+                  .then(() => moveFeedbackStep("facts"))
                   .catch(reportError);
               }}
               onError={setError}
