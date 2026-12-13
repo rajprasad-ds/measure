@@ -4,14 +4,17 @@ import { AnimatePresence, animate, motion, useMotionValue, useMotionValueEvent, 
 import { database, type AttemptRecord, type SessionRecord } from "../../database";
 import type {
   FactCard,
+  FactCardInput,
   FactReviewRecord,
   QuestionCard,
   QuestionFactLink,
 } from "../cards/types";
 import { getChapter, getSubject } from "../../syllabus";
+import { CAUSE_OPTIONS, getCauseLabel, type Cause } from "../../lib/causes";
 import CardImage from "../images/CardImage";
+import CardPicker from "../cards/CardPicker";
+import FactCardCreator from "../cards/FactCardCreator";
 import MainNavigation from "../navigation/MainNavigation";
-import { getLocalDateKey } from "../study-interval/studyInterval";
 import type { ResolvedStudyInterval } from "../study-interval/studyInterval";
 import {
   getFactRevisionPriority,
@@ -49,6 +52,9 @@ type Props = {
   remainingStudyMinutes: number;
   onNavigate: (tab: "practice" | "revision" | "cards" | "history" | "sync") => void;
   onConnectDrive: () => Promise<boolean>;
+  onCreateLinkedFact: (input: FactCardInput, questionId: string) => Promise<FactCard>;
+  onLinkFact: (questionId: string, factId: string) => Promise<void>;
+  onImageUploadComplete: () => void;
   onCommitted: () => Promise<void>;
 };
 
@@ -280,7 +286,6 @@ function ExpandedRevisionCard({
   questions,
   facts,
   links,
-  now,
   closeButtonRef,
   onConnectDrive,
   onClose,
@@ -292,7 +297,6 @@ function ExpandedRevisionCard({
   questions: QuestionCard[];
   facts: FactCard[];
   links: QuestionFactLink[];
-  now: number;
   closeButtonRef: RefObject<HTMLButtonElement | null>;
   onConnectDrive: () => Promise<boolean>;
   onClose: () => void;
@@ -756,7 +760,7 @@ function ExpandedRevisionCard({
                   <p className="eyebrow">Revision history</p>
                   {questionHistory.slice(0, 5).map((review) => (
                     <p className="revision-detail-history-row" key={review.id}>
-                      <strong>{review.result.replace(/_/g, " ").replace(/^\w/, (letter) => letter.toUpperCase())}</strong>
+                      <strong>{review.result.replace(/_/g, " ").replace(/^\w/, (letter) => letter.toUpperCase())}{review.cause ? ` · ${getCauseLabel(review.cause)}` : ""}</strong>
                       <time>
                         {formatQueueDate(review.reviewedAt)}
                         {review.timeMs !== null ? ` · ${formatTime(review.timeMs / 1000)}` : ""}
@@ -795,7 +799,11 @@ function ExpandedRevisionCard({
                   <span>Recall rate</span>
                 </div>
                 <div><strong>{factHistory.length || fact.reps}</strong><span>Reviews</span></div>
-                <div><strong>{getDueLabel(fact.dueAt, now)}</strong><span>Next review</span></div>
+                <div className="revision-detail-due-stat" aria-label={`Due on ${formatQueueDate(fact.dueAt)}`}>
+                  <span>Due on</span>
+                  <strong>{Number.isNaN(Date.parse(fact.dueAt)) ? "—" : new Date(fact.dueAt).getDate()}</strong>
+                  <small>{Number.isNaN(Date.parse(fact.dueAt)) ? "Date unavailable" : new Date(fact.dueAt).toLocaleDateString(undefined, { month: "short", year: "numeric" })}</small>
+                </div>
               </div>
               {recentFactHistory.length > 0 && (
                 <div className="revision-detail-history-bars" role="img" aria-label="Recent fact recall outcomes, oldest to newest">
@@ -858,6 +866,52 @@ function ExpandedRevisionCard({
   );
 }
 
+
+function RevisionLinkedFactOption({
+  card,
+  selected,
+  onToggle,
+  onConnectDrive,
+  latestReview,
+}: {
+  card: FactCard;
+  selected: boolean;
+  onToggle: () => void;
+  onConnectDrive: () => Promise<boolean>;
+  latestReview?: FactReviewRecord;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const topics = getTopicNames(card);
+  return (
+    <article className={`revision-linked-fact${selected ? " is-selected" : ""}`}>
+      <div className="revision-linked-fact-row">
+        <div className="revision-linked-fact-thumb">
+          {card.promptImageId ? <CardImage imageId={card.promptImageId} alt="Fact card prompt" onConnectDrive={onConnectDrive} /> : <span className="revision-linked-fact-placeholder">{card.kind.slice(0, 1).toUpperCase()}</span>}
+        </div>
+        <div className="revision-linked-fact-copy">
+          <strong>{card.promptText || `${card.kind} card`}</strong>
+          <span>{getCardLocation(card)}</span>
+          <small>{topics.slice(0, 2).join(" · ") || "No topics tagged"}</small>
+          <small>{getFactReviewLabel(latestReview)} · {latestReview ? formatQueueDate(latestReview.reviewedAt) : "No review yet"}</small>
+        </div>
+        <button type="button" className="revision-linked-fact-select" aria-pressed={selected} onClick={onToggle}>
+          {selected ? "Selected" : "Select"}
+        </button>
+      </div>
+      <button type="button" className="revision-linked-fact-expand" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
+        {expanded ? "Hide card content" : "Preview card"}<span aria-hidden="true">{expanded ? "−" : "+"}</span>
+      </button>
+      {expanded && (
+        <div className="revision-linked-fact-content">
+          {card.contentText && <p>{card.contentText}</p>}
+          {card.contentImageId && <CardImage imageId={card.contentImageId} alt="Fact card answer" onConnectDrive={onConnectDrive} />}
+          {!card.contentText && !card.contentImageId && <p>This card has no saved answer content.</p>}
+        </div>
+      )}
+    </article>
+  );
+}
+
 export default function RevisionScreen(props: Props) {
   const {
     userId,
@@ -872,15 +926,22 @@ export default function RevisionScreen(props: Props) {
     remainingStudyMinutes,
     onNavigate,
     onConnectDrive,
+    onCreateLinkedFact,
+    onLinkFact,
+    onImageUploadComplete,
     onCommitted,
   } = props;
   const [plans, setPlans] = useState<RevisionPlanRecord[]>([]);
+  const [showRevisionHistory, setShowRevisionHistory] = useState(false);
   const [active, setActive] = useState<ActiveRevisionSnapshot | null>(null);
   const [selectedCard, setSelectedCard] = useState<SelectedRevisionCard | null>(null);
   const [requestedMinutes, setRequestedMinutes] = useState(30);
-  const [newFactInputs, setNewFactInputs] = useState<
-    Record<string, { promptText: string; contentText: string }>
-  >({});
+  const [showFactCreator, setShowFactCreator] = useState(false);
+  const [showFactSearch, setShowFactSearch] = useState(false);
+  const [solutionRevealed, setSolutionRevealed] = useState(false);
+  const [feedbackIndex, setFeedbackIndex] = useState(0);
+  const [feedbackStep, setFeedbackStep] = useState<"solution" | "result" | "cause" | "facts" | "done">("solution");
+  const [feedbackDirection, setFeedbackDirection] = useState<"forward" | "back">("forward");
   const [now, setNow] = useState(Date.now());
   const [isLoading, setIsLoading] = useState(true);
   const [isWorking, setIsWorking] = useState(false);
@@ -1040,8 +1101,18 @@ export default function RevisionScreen(props: Props) {
     [facts, factReviews, now],
   );
 
-  const todayKey = getLocalDateKey(new Date(now));
-  const todayPlans = plans.filter((plan) => plan.dateKey === todayKey);
+  const pendingPlans = plans
+    .map((plan) => ({
+      ...plan,
+      sessions: plan.sessions.filter((session) => session.status === "planned"),
+    }))
+    .filter((plan) => plan.sessions.length > 0);
+  const completedPlans = plans
+    .map((plan) => ({
+      ...plan,
+      sessions: plan.sessions.filter((session) => session.status === "completed"),
+    }))
+    .filter((plan) => plan.sessions.length > 0);
   const activePlan = active
     ? plans.find((plan) => plan.id === active.planId)
     : undefined;
@@ -1216,10 +1287,28 @@ export default function RevisionScreen(props: Props) {
       const forgottenFactIdsByQuestionId = {
         ...current.forgottenFactIdsByQuestionId,
       };
+      const causeByQuestionId = { ...(current.causeByQuestionId ?? {}) };
       if (result === "right" || result === "right_slow") {
         forgottenFactIdsByQuestionId[questionId] = [];
+        delete causeByQuestionId[questionId];
       }
-      return { ...current, feedbackByQuestionId, forgottenFactIdsByQuestionId };
+      return { ...current, feedbackByQuestionId, forgottenFactIdsByQuestionId, causeByQuestionId };
+    });
+    setActive(updated);
+  }
+
+  async function chooseQuestionCause(questionId: string, cause: Cause) {
+    const updated = await updateActiveRevision(userId, (current) => {
+      if (current.kind !== "question_revision") return current;
+      const causeByQuestionId = {
+        ...(current.causeByQuestionId ?? {}),
+        [questionId]: cause,
+      };
+      const forgottenFactIdsByQuestionId = {
+        ...current.forgottenFactIdsByQuestionId,
+        ...(cause === "missing_fact" ? {} : { [questionId]: [] }),
+      };
+      return { ...current, causeByQuestionId, forgottenFactIdsByQuestionId };
     });
     setActive(updated);
   }
@@ -1239,65 +1328,21 @@ export default function RevisionScreen(props: Props) {
     setActive(updated);
   }
 
-  async function addNewForgottenFact(
-    event: FormEvent<HTMLFormElement>,
-    questionId: string,
-  ) {
-    event.preventDefault();
-    const input = newFactInputs[questionId] ?? { promptText: "", contentText: "" };
-    const promptText = input.promptText.trim();
-    const contentText = input.contentText.trim();
-    if (!promptText || !contentText) {
-      setError("Enter both a recall prompt and its answer.");
-      return;
-    }
-    const updated = await updateActiveRevision(userId, (current) => {
-      if (current.kind !== "question_revision") return current;
-      const newFactDraftsByQuestionId = {
-        ...current.newFactDraftsByQuestionId,
-        [questionId]: [
-          ...(current.newFactDraftsByQuestionId[questionId] ?? []),
-          { promptText, contentText },
-        ],
-      };
-      return { ...current, newFactDraftsByQuestionId };
-    });
-    setActive(updated);
-    setNewFactInputs((current) => ({
-      ...current,
-      [questionId]: { promptText: "", contentText: "" },
-    }));
-    setError(null);
-  }
-
-  async function removeNewForgottenFact(questionId: string, index: number) {
-    const updated = await updateActiveRevision(userId, (current) => {
-      if (current.kind !== "question_revision") return current;
-      const newFactDraftsByQuestionId = {
-        ...current.newFactDraftsByQuestionId,
-        [questionId]: (current.newFactDraftsByQuestionId[questionId] ?? [])
-          .filter((_, draftIndex) => draftIndex !== index),
-      };
-      return { ...current, newFactDraftsByQuestionId };
-    });
-    setActive(updated);
-  }
-
   async function finishQuestionFeedback() {
     if (!active || active.kind !== "question_revision") return;
     setIsWorking(true);
     setError(null);
     try {
-      const record = await submitQuestionRevisionFeedback(userId, {
+      await submitQuestionRevisionFeedback(userId, {
         endedEarly: active.endedEarly,
         feedbackByQuestionId: active.feedbackByQuestionId,
         forgottenFactIdsByQuestionId: active.forgottenFactIdsByQuestionId,
+        causeByQuestionId: active.causeByQuestionId,
         newFactDraftsByQuestionId: active.newFactDraftsByQuestionId,
       });
       setActive(null);
       await onCommitted();
       await refresh();
-      void record;
     } catch (cause) {
       reportError(cause);
     } finally {
@@ -1404,9 +1449,39 @@ export default function RevisionScreen(props: Props) {
     await chooseQuestionResult(questionId, result);
   }
 
-  const allAttemptedQuestionsRated =
-    active?.kind === "question_revision" &&
-    timedQuestionIds.every((id) => Boolean(active.feedbackByQuestionId[id]));
+  const feedbackQuestionId = timedQuestionIds[feedbackIndex];
+  const feedbackQuestion = feedbackQuestionId ? questionById.get(feedbackQuestionId) : undefined;
+  const feedbackTimeMs = feedbackQuestionId && active?.kind === "question_revision"
+    ? active.timeByQuestionId[feedbackQuestionId] ?? 0 : 0;
+  const feedbackResult = feedbackQuestionId && active?.kind === "question_revision"
+    ? active.feedbackByQuestionId[feedbackQuestionId] : undefined;
+  const feedbackCause = feedbackQuestionId && active?.kind === "question_revision"
+    ? active.causeByQuestionId?.[feedbackQuestionId] : undefined;
+  const feedbackForgotten = feedbackQuestionId && active?.kind === "question_revision"
+    ? active.forgottenFactIdsByQuestionId[feedbackQuestionId] ?? [] : [];
+  const feedbackFacts = feedbackQuestionId
+    ? links.filter((link) => link.questionId === feedbackQuestionId && !link.deletedAt)
+        .map((link) => factById.get(link.factId))
+        .filter((fact): fact is FactCard => Boolean(fact && !fact.deletedAt))
+    : [];
+
+  useEffect(() => {
+    if (active?.kind === "question_revision" && active.phase === "feedback") {
+      setFeedbackIndex(0);
+      setFeedbackStep("solution");
+      setFeedbackDirection("forward");
+      setSolutionRevealed(false);
+    }
+  }, [active?.kind, active?.kind === "question_revision" ? active.phase : null]);
+
+  function moveFeedbackStep(
+    next: "solution" | "result" | "cause" | "facts" | "done",
+    direction: "forward" | "back" = "forward",
+  ) {
+    setFeedbackDirection(direction);
+    setFeedbackStep(next);
+  }
+
   const isFactRevealed =
     active?.kind === "fact_revision" &&
     Boolean(currentFactId && active.revealedFactIds.includes(currentFactId));
@@ -1426,7 +1501,7 @@ export default function RevisionScreen(props: Props) {
       {isLoading ? (
         <section className="revision-panel"><p>Loading your revision workspace…</p></section>
       ) : active?.kind === "question_revision" ? (
-        <section className="revision-panel" aria-live="polite">
+        <section className={`revision-panel${active.phase === "solving" ? " revision-panel-solving" : ""}`} aria-live="polite">
           <div className="revision-session-heading">
             <div>
               <p className="eyebrow">Question revision</p>
@@ -1438,25 +1513,28 @@ export default function RevisionScreen(props: Props) {
               )}
             </div>
             <div className={`revision-countdown ${remainingSeconds < 60 ? "is-low" : ""}`}>
-              {active.phase === "solving" ? formatTime(remainingSeconds) : "Feedback"}
+              {active.phase === "solving" ? (
+                <><small>SESSION LEFT</small><strong>{formatTime(remainingSeconds)}</strong></>
+              ) : "Feedback"}
             </div>
           </div>
           {active.phase === "solving" ? (
             <>
-              <p className="revision-progress">
-                Question {active.currentQuestionIndex + 1} of {active.questionIds.length}
-                {" · "}
-                {formatTime(
-                  (active.timeByQuestionId[currentQuestionId ?? ""] ?? 0) / 1000 +
-                    (active.questionStartedAt === null
-                      ? 0
-                      : (now - active.questionStartedAt) / 1000),
-                )}{" "}
-                on this question
-              </p>
-              <article className="revision-card">
-                <p>{getCardText(currentQuestion)}</p>
-                <CardImage imageId={currentQuestion?.promptImageId} alt="Question prompt" />
+              <div className="revision-solving-meta">
+                <span>QUESTION {active.currentQuestionIndex + 1} / {active.questionIds.length}</span>
+                <span className="revision-question-time">
+                  <small>QUESTION TIME</small>
+                  <strong>{formatTime(
+                    (active.timeByQuestionId[currentQuestionId ?? ""] ?? 0) / 1000 +
+                      (active.questionStartedAt === null ? 0 : (now - active.questionStartedAt) / 1000),
+                  )}</strong>
+                </span>
+              </div>
+              <article className="revision-card revision-session-question">
+                {currentQuestion?.promptText && <p>{currentQuestion.promptText}</p>}
+                <div className="revision-session-image-viewport">
+                  <CardImage imageId={currentQuestion?.promptImageId} alt="Question prompt" onConnectDrive={onConnectDrive} zoomable />
+                </div>
               </article>
               <div className="revision-actions">
                 <button
@@ -1483,147 +1561,208 @@ export default function RevisionScreen(props: Props) {
                   End and give feedback
                 </button>
               </div>
-              <p className="revision-note">
-                Solutions stay hidden until you end the session. Leaving the page does not pause this timer.
-              </p>
             </>
           ) : (
             <>
-              <p className="revision-note">
-                {active.endedEarly
-                  ? "You ended early. Questions with no recorded time remain unattempted."
-                  : "The timer ended. Review every question you spent time on."}
-              </p>
-              {active.questionIds.map((questionId) => {
-                const question = questionById.get(questionId);
-                const timeMs = active.timeByQuestionId[questionId] ?? 0;
-                if (timeMs <= 0) {
-                  return (
-                    <article className="revision-card is-unattempted" key={questionId}>
-                      <strong>Unattempted</strong>
-                      <p>{getCardText(question)}</p>
-                      <CardImage imageId={question?.promptImageId} alt="Question prompt" />
-                    </article>
-                  );
-                }
-                const result = active.feedbackByQuestionId[questionId];
-                const forgotten = active.forgottenFactIdsByQuestionId[questionId] ?? [];
-                const questionLinks = links.filter(
-                  (link) => link.questionId === questionId && !link.deletedAt,
-                );
-                const questionFacts = questionLinks
-                  .map((link) => factById.get(link.factId))
-                  .filter((fact): fact is FactCard => Boolean(fact && !fact.deletedAt));
-                return (
-                  <article className="revision-feedback-card" key={questionId}>
-                    <div className="revision-card">
-                      <p>{getCardText(question)}</p>
-                      <CardImage imageId={question?.promptImageId} alt="Question prompt" />
+              {timedQuestionIds.length === 0 ? (
+                <div className="revision-feedback-empty">
+                  <h3>No attempted questions</h3>
+                  <p>There is no question feedback to record for this session.</p>
+                  <button type="button" className="start-button" disabled={isWorking} onClick={() => void finishQuestionFeedback()}>
+                    Finish session
+                  </button>
+                </div>
+              ) : feedbackQuestionId && feedbackQuestion ? (
+                <div className="revision-feedback-flow">
+                  <div className="revision-feedback-progress">
+                    <span>Question {feedbackIndex + 1} of {timedQuestionIds.length}</span>
+                    <span>{formatTime(feedbackTimeMs / 1000)} spent</span>
+                    <div className="revision-feedback-progress-track">
+                      <span style={{ width: `${((feedbackIndex + 1) / timedQuestionIds.length) * 100}%` }} />
                     </div>
-                    <div className="revision-solution">
-                      <h3>Solution</h3>
-                      {question?.solutionText && <p>{question.solutionText}</p>}
-                      {(question?.solutionImageIds ??
-                        (question?.solutionImageId ? [question.solutionImageId] : [])
-                      ).map((imageId) => (
-                        <CardImage key={imageId} imageId={imageId} alt="Question solution" />
-                      ))}
-                      {question?.keyInsight && <p><strong>Key insight:</strong> {question.keyInsight}</p>}
+                  </div>
+                  <article className="revision-feedback-question">
+                    <div className="revision-feedback-question-heading">
+                      <span>QUESTION</span><strong>{getCardLocation(feedbackQuestion)}</strong>
                     </div>
-                    <p className="revision-progress">
-                      Time: {formatTime(timeMs / 1000)}
-                    </p>
-                    <div className="revision-rating-grid" aria-label="Question outcome">
-                      {QUESTION_RESULTS.map((option) => (
-                        <button
-                          key={option.value}
-                          type="button"
-                          className={result === option.value ? "selected" : ""}
-                          aria-pressed={result === option.value}
-                          onClick={() => void updateQuestionFeedback(questionId, option.value).catch(reportError)}
-                        >
-                          {option.label}
-                        </button>
-                      ))}
-                    </div>
-                    {(result === "wrong" || result === "couldnt_solve") && (
-                      <fieldset className="revision-forgotten-facts">
-                        <legend>Which linked facts did you forget? (optional)</legend>
-                        {questionFacts.length === 0 ? (
-                          <p>No linked fact cards yet.</p>
-                        ) : questionFacts.map((fact) => (
-                          <label key={fact.id}>
-                            <input
-                              type="checkbox"
-                              checked={forgotten.includes(fact.id)}
-                              onChange={() => void toggleForgottenFact(questionId, fact.id).catch(reportError)}
-                            />
-                            <span>{fact.promptText || fact.contentText}</span>
-                          </label>
-                        ))}
-                        {(active.newFactDraftsByQuestionId[questionId] ?? []).map(
-                          (draft, index) => (
-                            <div className="revision-new-fact" key={`${questionId}-${index}`}>
-                              <span>New forgotten fact: {draft.promptText}</span>
-                              <button
-                                type="button"
-                                className="account-text-button"
-                                onClick={() => void removeNewForgottenFact(questionId, index).catch(reportError)}
-                              >
-                                Remove
-                              </button>
-                            </div>
-                          ),
-                        )}
-                        <form
-                          className="revision-new-fact-form"
-                          onSubmit={(event) => void addNewForgottenFact(event, questionId).catch(reportError)}
-                        >
-                          <label>
-                            New fact prompt
-                            <input
-                              value={newFactInputs[questionId]?.promptText ?? ""}
-                              onChange={(event) => setNewFactInputs((current) => ({
-                                ...current,
-                                [questionId]: {
-                                  ...current[questionId],
-                                  promptText: event.target.value,
-                                  contentText: current[questionId]?.contentText ?? "",
-                                },
-                              }))}
-                            />
-                          </label>
-                          <label>
-                            Answer
-                            <textarea
-                              value={newFactInputs[questionId]?.contentText ?? ""}
-                              onChange={(event) => setNewFactInputs((current) => ({
-                                ...current,
-                                [questionId]: {
-                                  ...current[questionId],
-                                  promptText: current[questionId]?.promptText ?? "",
-                                  contentText: event.target.value,
-                                },
-                              }))}
-                            />
-                          </label>
-                          <button type="submit" className="account-secondary-button">
-                            Add as forgotten
-                          </button>
-                        </form>
-                      </fieldset>
-                    )}
+                    <p>{getCardText(feedbackQuestion)}</p>
                   </article>
-                );
-              })}
-              <button
-                type="button"
-                className="start-button"
-                disabled={!allAttemptedQuestionsRated || isWorking}
-                onClick={() => void finishQuestionFeedback()}
-              >
-                {isWorking ? "Saving reviews…" : "Save revision feedback"}
-              </button>
+                  <div className="feedback-step-panel" key={feedbackStep} data-direction={feedbackDirection}>
+                  {feedbackStep === "solution" && (
+                    <section className="revision-feedback-step" aria-live="polite">
+                      <div className="revision-feedback-step-heading"><span>STEP 1</span><h3>Review the solution</h3></div>
+                      <p className="revision-feedback-guidance">Take a moment to compare your approach with the solution.</p>
+                      <div className="revision-solution-flip">
+                        <div className={`revision-solution-flip-inner${solutionRevealed ? " is-revealed" : ""}`}>
+                          <div className="revision-solution-flip-face revision-solution-flip-front">
+                            {feedbackQuestion.promptImageId && <CardImage imageId={feedbackQuestion.promptImageId} alt="Question prompt" onConnectDrive={onConnectDrive} zoomable />}
+                            <div className="revision-solution-hidden-mark">?</div>
+                            <strong>Tap reveal to see the solution</strong>
+                          </div>
+                          <div className="revision-solution-flip-face revision-solution-flip-back">
+                            {feedbackQuestion.solutionText && <p>{feedbackQuestion.solutionText}</p>}
+                            {(feedbackQuestion.solutionImageIds ?? (feedbackQuestion.solutionImageId ? [feedbackQuestion.solutionImageId] : [])).map((imageId) => (
+                              <CardImage key={imageId} imageId={imageId} alt="Question solution" onConnectDrive={onConnectDrive} zoomable />
+                            ))}
+                            {feedbackQuestion.keyInsight && <p><strong>Key insight:</strong> {feedbackQuestion.keyInsight}</p>}
+                            {!feedbackQuestion.solutionText && !(feedbackQuestion.solutionImageIds?.length || feedbackQuestion.solutionImageId) && <p>No solution has been added to this question card yet.</p>}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="revision-feedback-actions">
+                        {!solutionRevealed ? (
+                          <button type="button" className="start-button" onClick={() => setSolutionRevealed(true)}>Reveal solution</button>
+                        ) : (
+                          <button type="button" className="start-button" onClick={() => moveFeedbackStep("result")}>Continue to outcome</button>
+                        )}
+                      </div>
+                    </section>
+                  )}
+                  {feedbackStep === "result" && (
+                    <section className="revision-feedback-step" aria-live="polite">
+                      <div className="revision-feedback-step-heading"><span>STEP 2</span><h3>How did you do?</h3></div>
+                      <div className="revision-rating-grid" aria-label="Question outcome">
+                        {QUESTION_RESULTS.map((option) => (
+                          <button key={option.value} type="button" className={feedbackResult === option.value ? "selected" : ""} aria-pressed={feedbackResult === option.value}
+                            onClick={() => void updateQuestionFeedback(feedbackQuestionId, option.value).then(() => moveFeedbackStep(option.value === "wrong" || option.value === "couldnt_solve" ? "cause" : "done")).catch(reportError)}>
+                            {option.label}
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                  {feedbackStep === "cause" && (
+                    <section className="revision-feedback-step" aria-live="polite">
+                      <div className="revision-feedback-step-heading"><span>STEP 3</span><h3>{feedbackResult === "couldnt_solve" ? "Why couldn’t you solve it?" : "Why did it go wrong?"}</h3></div>
+                      <div className="revision-cause-options">
+                        {CAUSE_OPTIONS.map((option) => (
+                          <button
+                            key={option.value}
+                            type="button"
+                            className={feedbackCause === option.value ? "selected" : ""}
+                            aria-pressed={feedbackCause === option.value}
+                            onClick={() => void chooseQuestionCause(feedbackQuestionId, option.value)
+                              .then(() => moveFeedbackStep(option.value === "missing_fact" ? "facts" : "done"))
+                              .catch(reportError)}
+                          >
+                            {option.label}
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                  {feedbackStep === "facts" && (
+                    <section className="revision-feedback-step" aria-live="polite">
+                      <div className="revision-feedback-step-heading"><span>STEP 4</span><h3>Which fact did you miss?</h3></div>
+                      <p className="revision-feedback-guidance">Select the linked fact cards you had forgotten. Open a card to inspect its prompt and answer.</p>
+                      {feedbackFacts.length > 0 ? (
+                        <div className="revision-linked-facts">
+                          {feedbackFacts.map((fact) => (
+                            <RevisionLinkedFactOption key={fact.id} card={fact} selected={feedbackForgotten.includes(fact.id)}
+                              onConnectDrive={onConnectDrive}
+                              latestReview={factReviews
+                                .filter((review) => review.factId === fact.id)
+                                .sort((left, right) => right.reviewedAt.localeCompare(left.reviewedAt))[0]}
+                              onToggle={() => void toggleForgottenFact(feedbackQuestionId, fact.id).catch(reportError)} />
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="revision-feedback-no-facts"><strong>No fact cards are linked to this question yet.</strong><p>You can still finish this review.</p></div>
+                      )}
+                      <button
+                        type="button"
+                        className="account-text-button"
+                        onClick={() => setShowFactSearch((visible) => !visible)}
+                      >
+                        {showFactSearch ? "Hide card search" : "Search all fact cards in this chapter"}
+                      </button>
+                      {showFactSearch && (
+                        <div className="revision-fact-search">
+                          <CardPicker
+                            label="Find an existing fact card"
+                            placeholder="Search by fact, formula, or topic"
+                            options={facts
+                              .filter((fact) =>
+                                !fact.deletedAt &&
+                                fact.subjectId === feedbackQuestion.subjectId &&
+                                fact.chapterId === feedbackQuestion.chapterId &&
+                                !links.some((link) =>
+                                  link.questionId === feedbackQuestionId &&
+                                  link.factId === fact.id &&
+                                  !link.deletedAt,
+                                ),
+                              )
+                              .map((fact) => ({
+                                id: fact.id,
+                                label: fact.promptText || `${fact.kind} card`,
+                                detail: getTopicNames(fact).join(" · ") || getCardLocation(fact),
+                              }))}
+                            onSelect={(option) => {
+                              void onLinkFact(feedbackQuestionId, option.id)
+                                .then(() => toggleForgottenFact(feedbackQuestionId, option.id))
+                                .then(() => onCommitted())
+                                .then(() => setShowFactSearch(false))
+                                .catch(reportError);
+                            }}
+                          />
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        className="account-secondary-button revision-create-fact-button"
+                        onClick={() => setShowFactCreator(true)}
+                      >
+                        Create a new fact card
+                      </button>
+                    </section>
+                  )}
+                  {feedbackStep === "done" && (
+                    <section className="revision-feedback-step revision-feedback-done" aria-live="polite">
+                      <span className="revision-feedback-done-mark">✓</span><h3>Feedback recorded</h3>
+                      <p>{feedbackResult === "right" || feedbackResult === "right_slow" ? "Your outcome is saved for this question." : "Your outcome and forgotten facts are saved for this question."}</p>
+                    </section>
+                  )}
+                  </div>
+                  <div className="revision-feedback-navigation">
+                    <button type="button" className="account-secondary-button" disabled={feedbackStep === "solution" || isWorking}
+                      onClick={() => moveFeedbackStep(
+                        feedbackStep === "done"
+                          ? (feedbackResult === "wrong" || feedbackResult === "couldnt_solve"
+                            ? (feedbackCause === "missing_fact" ? "facts" : "cause")
+                            : "result")
+                          : feedbackStep === "facts" ? "cause"
+                          : feedbackStep === "cause" ? "result"
+                          : "solution",
+                        "back",
+                      )}>Back</button>
+                    {feedbackStep === "facts" && (
+                      <button
+                        type="button"
+                        className="start-button"
+                        disabled={feedbackForgotten.length === 0}
+                        onClick={() => moveFeedbackStep("done")}
+                      >
+                        Continue
+                      </button>
+                    )}
+                    {feedbackStep === "done" && (
+                      <button type="button" className="start-button" disabled={isWorking}
+                        onClick={() => {
+                          if (feedbackIndex < timedQuestionIds.length - 1) {
+                            setFeedbackIndex((index) => index + 1);
+                            moveFeedbackStep("solution");
+                            setSolutionRevealed(false);
+                            setShowFactSearch(false);
+                          } else {
+                            void finishQuestionFeedback();
+                          }
+                        }}>
+                        {feedbackIndex < timedQuestionIds.length - 1 ? "Next question" : "Save revision feedback"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : null}
             </>
           )}
         </section>
@@ -1661,11 +1800,11 @@ export default function RevisionScreen(props: Props) {
           )}
           <article className="revision-card">
             <p>{currentFact?.promptText || "Recall the fact shown on the card."}</p>
-            <CardImage imageId={currentFact?.promptImageId} alt="Fact-card recall prompt" />
+            <div className="revision-session-image-viewport"><CardImage imageId={currentFact?.promptImageId} alt="Fact-card recall prompt" onConnectDrive={onConnectDrive} zoomable /></div>
             {isFactRevealed && (
               <div className="revision-solution">
                 {currentFact?.contentText && <p>{currentFact.contentText}</p>}
-                <CardImage imageId={currentFact?.contentImageId} alt="Fact-card answer" />
+                <div className="revision-session-image-viewport"><CardImage imageId={currentFact?.contentImageId} alt="Fact-card answer" onConnectDrive={onConnectDrive} zoomable /></div>
                 {currentFact?.wrongBelief && <p><strong>Common trap:</strong> {currentFact.wrongBelief}</p>}
               </div>
             )}
@@ -1707,7 +1846,7 @@ export default function RevisionScreen(props: Props) {
         </section>
       ) : (
         <>
-          <section className="revision-panel">
+          {!showRevisionHistory && <section className="revision-panel">
             <div className="revision-session-heading">
               <div>
                 <p className="eyebrow">Today’s available study time</p>
@@ -1736,72 +1875,91 @@ export default function RevisionScreen(props: Props) {
                 >
                   {isWorking ? "Preparing your plan…" : "Prepare revision plan"}
                 </button>
-                <p className="revision-note">
-                  Plans are split 60% questions / 40% facts, packed into separate sessions of up to 30 minutes. Unused time moves to the other queue.
-                </p>
               </form>
             )}
-            {todayPlans.length === 0 && (
-              <p className="revision-note">
-                {latestQuestions.length + latestFacts.length === 0
-                  ? "Save question and fact cards during practice to build your revision bank."
-                  : `Ready to select from ${latestQuestions.length} questions and ${latestFacts.length} fact cards. Cards remain eligible; priority controls ordering.`}
-              </p>
-            )}
-          </section>
-          {todayPlans.map((plan) => (
-            <section className="revision-panel" key={plan.id}>
-              <h2>Your prepared sessions</h2>
-              <div className="revision-plan-list">
-                {plan.sessions.length === 0 ? (
-                  <p>No eligible cards fit the requested revision time.</p>
-                ) : plan.sessions.map((session, index) => (
-                  <article className="revision-plan-item" key={session.id}>
-                    <div>
-                      <p className="eyebrow">{session.kind === "question_revision" ? "Questions" : "Fact cards"}</p>
-                      <h3>
-                        {formatPlannedDuration(session.plannedDurationMinutes)} ·{" "}
-                        {session.kind === "question_revision" ? session.questionIds.length : session.factIds.length} cards
-                      </h3>
-                      <p>
-                        {session.kind === "question_revision"
-                          ? session.questionIds.slice(0, 3)
-                              .map((id) => questionById.get(id))
-                              .filter((card): card is QuestionCard => Boolean(card))
-                              .map(getCardLocation)
-                              .join(" · ")
-                          : session.factIds.slice(0, 3)
-                              .map((id) => factById.get(id))
-                              .filter((card): card is FactCard => Boolean(card))
-                              .map(getCardLocation)
-                              .join(" · ")}
-                      </p>
-                      <details>
-                        <summary>Why these cards?</summary>
-                        <ul>
-                          {Object.entries(session.explanationByCardId).slice(0, 5).map(([id, reason]) => (
-                            <li key={id}>{reason}</li>
-                          ))}
-                        </ul>
-                      </details>
-                    </div>
-                    {session.status === "completed" ? (
-                      <span className="revision-completed-label">Completed</span>
-                    ) : (
-                      <button
-                        type="button"
-                        className="account-secondary-button"
-                        disabled={isWorking || Boolean(active)}
-                        onClick={() => void beginSession(plan, session.id)}
-                      >
-                        Start session {index + 1}
-                      </button>
-                    )}
-                  </article>
-                ))}
-              </div>
+          </section>}
+          {showRevisionHistory ? (
+            <section className="revision-panel revision-history-panel">
+              <header className="revision-history-heading">
+                <h2>Revision History</h2>
+                <button type="button" className="revision-history-back" onClick={() => setShowRevisionHistory(false)}>
+                  Back to sessions
+                </button>
+              </header>
+              {completedPlans.length === 0 ? (
+                <p className="revision-note">No completed sessions yet.</p>
+              ) : (
+                <div className="revision-history-list">
+                  {completedPlans.map((plan) => (
+                    <section className="revision-history-plan" key={plan.id}>
+                      <p className="revision-history-date">{formatQueueDate(plan.generatedAt)}</p>
+                      {plan.sessions.map((session) => (
+                        <article className="revision-history-item" key={session.id}>
+                          <div>
+                            <strong>{session.kind === "question_revision" ? "Question Revision" : "Fact Card Revision"}</strong>
+                            <p>{formatPlannedDuration(session.plannedDurationMinutes)} · {session.kind === "question_revision" ? session.questionIds.length : session.factIds.length} cards</p>
+                          </div>
+                          <span>Completed</span>
+                        </article>
+                      ))}
+                    </section>
+                  ))}
+                </div>
+              )}
             </section>
-          ))}
+          ) : (
+            <>
+              <section className="revision-panel revision-sessions-panel">
+                <header className="revision-sessions-heading">
+                  <h2>Your Sessions</h2>
+                  <button type="button" className="revision-history-link" onClick={() => setShowRevisionHistory(true)}>
+                    Revision history →
+                  </button>
+                </header>
+                {pendingPlans.length === 0 ? (
+                  <p className="revision-note">No pending sessions.</p>
+                ) : (
+                  <div className="revision-plan-list">
+                    {pendingPlans.map((plan) => (
+                      <section className="revision-pending-plan" key={plan.id}>
+                        <p className="revision-plan-date">{formatQueueDate(plan.generatedAt)}</p>
+                        {plan.sessions.map((session) => (
+                          <article className="revision-plan-item" key={session.id}>
+                            <div>
+                              <p className="eyebrow">{session.kind === "question_revision" ? "Questions" : "Fact cards"}</p>
+                              <h3>
+                                {formatPlannedDuration(session.plannedDurationMinutes)} ·{" "}
+                                {session.kind === "question_revision" ? session.questionIds.length : session.factIds.length} cards
+                              </h3>
+                              <p>
+                                {session.kind === "question_revision"
+                                  ? session.questionIds.slice(0, 3)
+                                      .map((id) => questionById.get(id))
+                                      .filter((card): card is QuestionCard => Boolean(card))
+                                      .map(getCardLocation)
+                                      .join(" · ")
+                                  : session.factIds.slice(0, 3)
+                                      .map((id) => factById.get(id))
+                                      .filter((card): card is FactCard => Boolean(card))
+                                      .map(getCardLocation)
+                                      .join(" · ")}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              className="account-secondary-button"
+                              disabled={isWorking || Boolean(active)}
+                              onClick={() => void beginSession(plan, session.id)}
+                            >
+                              Start session
+                            </button>
+                          </article>
+                        ))}
+                      </section>
+                    ))}
+                  </div>
+                )}
+              </section>
           {latestQuestions.length + latestFacts.length > 0 && (
             <section className="revision-queue-panel" aria-labelledby="revision-queue-title">
               <header className="revision-queue-heading">
@@ -1809,19 +1967,17 @@ export default function RevisionScreen(props: Props) {
                   <p className="eyebrow">Your review bank</p>
                   <h2 id="revision-queue-title">Next to revisit</h2>
                 </div>
-                <span>Tap a card for full details</span>
               </header>
               {latestQuestions.length > 0 && (
                 <section className="revision-queue-group" aria-labelledby="revision-question-queue-title">
                   <header className="revision-queue-group-heading">
                     <div>
                       <h3 id="revision-question-queue-title">Questions</h3>
-                      <p>Practice cards · {latestQuestions.length} in queue</p>
                     </div>
                     <span className="revision-queue-type-icon" aria-hidden="true">Q</span>
                   </header>
                   <div className="revision-question-queue">
-                    {latestQuestions.slice(0, 4).map(({ card }, index) => (
+                    {latestQuestions.map(({ card }, index) => (
                       <QuestionQueueCard
                         key={card.id}
                         card={card}
@@ -1840,12 +1996,11 @@ export default function RevisionScreen(props: Props) {
                   <header className="revision-queue-group-heading">
                     <div>
                       <h3 id="revision-fact-queue-title">Facts to recall</h3>
-                      <p>Recall history and review timing · {latestFacts.length} in queue</p>
                     </div>
                     <span className="revision-queue-type-icon is-fact" aria-hidden="true">F</span>
                   </header>
                   <div className="revision-fact-queue">
-                    {latestFacts.slice(0, 4).map(({ card }) => (
+                    {latestFacts.map(({ card }) => (
                       <FactQueueCard
                         key={card.id}
                         card={card}
@@ -1862,7 +2017,48 @@ export default function RevisionScreen(props: Props) {
               )}
             </section>
           )}
+            </>
+          )}
         </>
+      )}
+      {showFactCreator && active?.kind === "question_revision" && feedbackQuestion && feedbackQuestionId && (
+        <div className="revision-fact-creator-backdrop" role="presentation">
+          <section className="revision-fact-creator-sheet" role="dialog" aria-modal="true" aria-label="Create a fact card">
+            <div className="revision-fact-creator-header">
+              <div>
+                <p className="eyebrow">LINKED TO THIS QUESTION</p>
+                <h2>Create fact card</h2>
+              </div>
+              <button type="button" className="account-secondary-button" onClick={() => setShowFactCreator(false)}>
+                Close
+              </button>
+            </div>
+            <FactCardCreator
+              userId={userId}
+              onImageUploadComplete={onImageUploadComplete}
+              initialSubjectId={feedbackQuestion.subjectId}
+              initialChapterId={feedbackQuestion.chapterId}
+              initialTopicIds={feedbackQuestion.topicIds}
+              initialQuestionId={feedbackQuestionId}
+              lockInitialQuestionLink
+              activeQuestions={[{
+                id: feedbackQuestionId,
+                promptText: feedbackQuestion.promptText,
+                chapterId: feedbackQuestion.chapterId,
+              }]}
+              onCreate={(input) => onCreateLinkedFact(input, feedbackQuestionId)}
+              onCreateLinked={(input) => onCreateLinkedFact(input, feedbackQuestionId)}
+              onDone={(card) => {
+                setShowFactCreator(false);
+                void onCommitted()
+                  .then(() => toggleForgottenFact(feedbackQuestionId, card.id))
+                  .then(() => moveFeedbackStep("facts"))
+                  .catch(reportError);
+              }}
+              onError={setError}
+            />
+          </section>
+        </div>
       )}
       {createPortal(
         <AnimatePresence initial={false}>
@@ -1876,7 +2072,6 @@ export default function RevisionScreen(props: Props) {
               questions={questions}
               facts={facts}
               links={links}
-              now={now}
               closeButtonRef={detailCloseButtonRef}
               onConnectDrive={onConnectDrive}
               onClose={() => setSelectedCard(null)}
@@ -1885,7 +2080,7 @@ export default function RevisionScreen(props: Props) {
         </AnimatePresence>,
         document.body,
       )}
-      <MainNavigation activeTab="revision" onNavigate={onNavigate} />
+      {!(active?.kind === "question_revision" && active.phase === "solving") && <MainNavigation activeTab="revision" onNavigate={onNavigate} />}
     </main>
   );
 }

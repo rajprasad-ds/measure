@@ -5,6 +5,7 @@ import type {
   QuestionFactLink,
 } from "../cards/types";
 import type { AttemptRecord, SessionRecord } from "../../database";
+import type { Cause } from "../../lib/causes";
 
 export type QuestionRevisionResult =
   | "right"
@@ -22,6 +23,7 @@ export type QuestionReviewRecord = {
   sessionId: string;
   reviewedAt: string;
   result: QuestionRevisionResult;
+  cause?: Cause;
   timeMs: number | null;
   forgottenFactIds: string[];
   updatedAt: string;
@@ -63,6 +65,7 @@ export type ActiveQuestionRevision = {
   questionStartedAt: number | null;
   feedbackByQuestionId: Record<string, QuestionRevisionResult>;
   forgottenFactIdsByQuestionId: Record<string, string[]>;
+  causeByQuestionId?: Record<string, Cause>;
   newFactDraftsByQuestionId: Record<
     string,
     Array<{ promptText: string; contentText: string }>

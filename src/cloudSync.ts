@@ -155,6 +155,7 @@ type CloudQuestionReview = {
   session_id: string;
   reviewed_at: string;
   result: QuestionReviewRecord["result"];
+  cause: QuestionReviewRecord["cause"] | null;
   time_ms: number | string | null;
   forgotten_fact_ids: string[];
   updated_at: string;
@@ -319,7 +320,12 @@ function toCloudSession(
       ended_at: segment.endedAt,
     })),
     feedback_submitted_at: record.feedbackSubmittedAt ?? null,
-    planned_duration_minutes: record.plannedDurationMinutes,
+    // Supabase stores planned_duration_minutes as an integer. Older local
+    // sessions may still contain fractional estimates, so normalize them at
+    // the sync boundary without changing the locally stored session.
+    planned_duration_minutes: Number.isFinite(record.plannedDurationMinutes)
+      ? Math.max(0, Math.ceil(record.plannedDurationMinutes))
+      : 0,
     status: record.status,
     session_kind: record.sessionKind ?? "practice",
     right_count: record.rightCount,
@@ -642,6 +648,7 @@ function toCloudQuestionReview(review: QuestionReviewRecord) {
     session_id: review.sessionId,
     reviewed_at: review.reviewedAt,
     result: review.result,
+    cause: review.cause ?? null,
     time_ms: review.timeMs,
     forgotten_fact_ids: review.forgottenFactIds,
     updated_at: review.updatedAt,
@@ -657,6 +664,7 @@ function fromCloudQuestionReview(row: CloudQuestionReview): QuestionReviewRecord
     sessionId: row.session_id,
     reviewedAt: row.reviewed_at,
     result: row.result,
+    cause: row.cause ?? undefined,
     timeMs: row.time_ms === null ? null : Number(row.time_ms),
     forgottenFactIds: row.forgotten_fact_ids ?? [],
     updatedAt: row.updated_at,
@@ -986,6 +994,10 @@ export async function syncAccountSessions(
       database.sessions.where("ownerUserId").equals(user.id).toArray(),
       database.questionReviews.where("ownerUserId").equals(user.id).toArray(),
     ]);
+  const ownedQuestionFactLinks = await database.questionFactLinks
+    .where("ownerUserId")
+    .equals(user.id)
+    .toArray();
   const syncedQuestionIds = new Set(
     ownedQuestions.filter((row) => row.syncStatus === "synced").map((row) => row.id),
   );
@@ -1000,12 +1012,29 @@ export async function syncAccountSessions(
       .filter((row) => row.syncStatus === "synced")
       .map((row) => row.id),
   );
-  const pendingQuestionReviews = ownedQuestionReviews.filter(
-    (row) =>
-      row.syncStatus !== "synced" &&
-      syncedQuestionIds.has(row.questionId) &&
-      syncedSessionIds.has(row.sessionId),
-  );
+  const pendingQuestionReviews = ownedQuestionReviews.filter((row) => {
+    if (
+      row.syncStatus === "synced" ||
+      !syncedQuestionIds.has(row.questionId) ||
+      !syncedSessionIds.has(row.sessionId)
+    ) {
+      return false;
+    }
+
+    // RLS requires every forgotten fact to exist in the cloud and remain
+    // actively linked to this question. Keep the review pending until those
+    // dependencies have synced; never bypass the database policy.
+    return (row.forgottenFactIds ?? []).every((factId) =>
+      syncedFactIds.has(factId) &&
+      ownedQuestionFactLinks.some(
+        (link) =>
+          link.questionId === row.questionId &&
+          link.factId === factId &&
+          link.syncStatus === "synced" &&
+          !link.deletedAt,
+      ),
+    );
+  });
   for (let offset = 0; offset < pendingQuestionReviews.length; offset += 100) {
     const batch = pendingQuestionReviews.slice(offset, offset + 100);
     const { error } = await client.from("question_reviews").upsert(

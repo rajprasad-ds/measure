@@ -314,6 +314,7 @@ export async function submitQuestionRevisionFeedback(
     endedEarly: boolean;
     feedbackByQuestionId: Record<string, QuestionRevisionResult>;
     forgottenFactIdsByQuestionId: Record<string, string[]>;
+    causeByQuestionId?: Record<string, import("../../lib/causes").Cause>;
     newFactDraftsByQuestionId: ActiveQuestionRevision["newFactDraftsByQuestionId"];
     now?: Date;
   },
@@ -385,14 +386,23 @@ export async function submitQuestionRevisionFeedback(
           throw new Error("A question in this revision session is unavailable.");
         }
         const result = options.feedbackByQuestionId[questionId];
+        const cause = result === "wrong" || result === "couldnt_solve"
+          ? options.causeByQuestionId?.[questionId]
+          : undefined;
+        if ((result === "wrong" || result === "couldnt_solve") && !cause) {
+          throw new Error("Choose why this question went wrong before saving feedback.");
+        }
         const forgottenIds =
-          result === "wrong" || result === "couldnt_solve"
+          cause === "missing_fact"
             ? [...new Set(options.forgottenFactIdsByQuestionId[questionId] ?? [])]
             : [];
         const newFactDrafts =
-          result === "wrong" || result === "couldnt_solve"
+          cause === "missing_fact"
             ? options.newFactDraftsByQuestionId[questionId] ?? []
             : [];
+        if (cause === "missing_fact" && forgottenIds.length === 0 && newFactDrafts.length === 0) {
+          throw new Error("Select a forgotten fact card or create one before continuing.");
+        }
         const linkedFactIds = new Set(
           links
             .filter(
@@ -416,6 +426,7 @@ export async function submitQuestionRevisionFeedback(
           sessionId: active.sessionId,
           reviewedAt,
           result,
+          cause,
           timeMs: timeByQuestionId[questionId],
           forgottenFactIds: forgottenIds,
           updatedAt: reviewedAt,
