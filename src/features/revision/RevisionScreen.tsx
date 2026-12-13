@@ -1625,7 +1625,7 @@ export default function RevisionScreen(props: Props) {
                   )}
                   {feedbackStep === "cause" && (
                     <section className="revision-feedback-step" aria-live="polite">
-                      <div className="revision-feedback-step-heading"><span>STEP 3</span><h3>Why did it go wrong?</h3></div>
+                      <div className="revision-feedback-step-heading"><span>STEP 3</span><h3>{feedbackResult === "couldnt_solve" ? "Why couldn’t you solve it?" : "Why did it go wrong?"}</h3></div>
                       <div className="revision-cause-options">
                         {CAUSE_OPTIONS.map((option) => (
                           <button
