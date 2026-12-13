@@ -1310,6 +1310,28 @@ export default function RevisionScreen(props: Props) {
     setActive(updated);
   }
 
+  async function finishQuestionFeedback() {
+    if (!active || active.kind !== "question_revision") return;
+    setIsWorking(true);
+    setError(null);
+    try {
+      await submitQuestionRevisionFeedback(userId, {
+        endedEarly: active.endedEarly,
+        feedbackByQuestionId: active.feedbackByQuestionId,
+        forgottenFactIdsByQuestionId: active.forgottenFactIdsByQuestionId,
+        causeByQuestionId: active.causeByQuestionId,
+        newFactDraftsByQuestionId: active.newFactDraftsByQuestionId,
+      });
+      setActive(null);
+      await onCommitted();
+      await refresh();
+    } catch (cause) {
+      reportError(cause);
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
   async function revealFact() {
     if (!active || active.kind !== "fact_revision" || !currentFactId) return;
     const updated = await updateActiveRevision(userId, (current) =>
@@ -1431,7 +1453,7 @@ export default function RevisionScreen(props: Props) {
       setFeedbackStep("solution");
       setSolutionRevealed(false);
     }
-  }, [active?.kind, active?.phase]);
+  }, [active?.kind, active?.kind === "question_revision" ? active.phase : null]);
 
   const isFactRevealed =
     active?.kind === "fact_revision" &&
