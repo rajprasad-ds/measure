@@ -1549,3 +1549,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .revision-detail-track { scroll-behavior: auto; }
   .revision-detail-pagination button::after { transition: none; }
 }
+
+
+.revision-detail-due-stat > span { order: 0; }
+.revision-detail-due-stat > strong { order: 1; font-size: 28px; line-height: 1; }
+.revision-detail-due-stat > small {
+  order: 2;
+  color: #85858b;
+  font-size: 10px;
+  line-height: 1.2;
+}
