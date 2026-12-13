@@ -244,8 +244,8 @@ export default function CardImage({ imageId, alt, onConnectDrive, zoomable = fal
     }
   }
 
-  function handleDoubleTap(event: ReactPointerEvent<HTMLDivElement>) {
-    if (event.pointerType === "mouse") return;
+  function handleDoubleTap(event: ReactPointerEvent<HTMLDivElement>): boolean {
+    if (event.pointerType === "mouse") return false;
     const now = Date.now();
     const point = { x: event.clientX, y: event.clientY };
     const previous = lastTapRef.current;
@@ -253,9 +253,10 @@ export default function CardImage({ imageId, alt, onConnectDrive, zoomable = fal
       event.preventDefault();
       zoomAt(point, viewerTransform.scale > 1.05 ? 1 : 2.5);
       lastTapRef.current = null;
-    } else {
-      lastTapRef.current = { time: now, point };
+      return true;
     }
+    lastTapRef.current = { time: now, point };
+    return false;
   }
 
   function handleWheel(event: ReactWheelEvent<HTMLDivElement>) {
@@ -346,14 +347,12 @@ export default function CardImage({ imageId, alt, onConnectDrive, zoomable = fal
           <div
             ref={viewportRef}
             className="card-image-zoom-viewport"
-            onPointerDown={(event) => { handleDoubleTap(event); handlePointerDown(event); }}
+            onPointerDown={(event) => { if (!handleDoubleTap(event)) handlePointerDown(event); }}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
             onWheel={handleWheel}
-            onDoubleClick={(event) => {
-              if (event.pointerType === "mouse") zoomAt({ x: event.clientX, y: event.clientY }, viewerTransform.scale > 1.05 ? 1 : 2.5);
-            }}
+            onDoubleClick={(event) => zoomAt({ x: event.clientX, y: event.clientY }, viewerTransform.scale > 1.05 ? 1 : 2.5)}
           >
             <img
               className="card-image-zoomed-image"
