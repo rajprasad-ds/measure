@@ -802,7 +802,11 @@ function ExpandedRevisionCard({
                   <span>Recall rate</span>
                 </div>
                 <div><strong>{factHistory.length || fact.reps}</strong><span>Reviews</span></div>
-                <div><strong>{getDueLabel(fact.dueAt, now)}</strong><span>Next review</span></div>
+                <div className="revision-detail-due-stat" aria-label={`Due on ${formatQueueDate(fact.dueAt)}`}>
+                  <span>Due on</span>
+                  <strong>{Number.isNaN(Date.parse(fact.dueAt)) ? "—" : new Date(fact.dueAt).getDate()}</strong>
+                  <small>{Number.isNaN(Date.parse(fact.dueAt)) ? "Date unavailable" : new Date(fact.dueAt).toLocaleDateString(undefined, { month: "short", year: "numeric" })}</small>
+                </div>
               </div>
               {recentFactHistory.length > 0 && (
                 <div className="revision-detail-history-bars" role="img" aria-label="Recent fact recall outcomes, oldest to newest">
