@@ -41,6 +41,7 @@ export default function CardImage({ imageId, alt, onConnectDrive, zoomable = fal
     startCenter: Point;
   } | null>(null);
   const lastTapRef = useRef<{ time: number; point: Point } | null>(null);
+  const lastPointerTypeRef = useRef<"mouse" | "touch" | "pen">("mouse");
 
   useEffect(() => {
     let cancelled = false;
@@ -245,6 +246,7 @@ export default function CardImage({ imageId, alt, onConnectDrive, zoomable = fal
   }
 
   function handleDoubleTap(event: ReactPointerEvent<HTMLDivElement>): boolean {
+    lastPointerTypeRef.current = event.pointerType;
     if (event.pointerType === "mouse") return false;
     const now = Date.now();
     const point = { x: event.clientX, y: event.clientY };
@@ -352,7 +354,11 @@ export default function CardImage({ imageId, alt, onConnectDrive, zoomable = fal
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
             onWheel={handleWheel}
-            onDoubleClick={(event) => zoomAt({ x: event.clientX, y: event.clientY }, viewerTransform.scale > 1.05 ? 1 : 2.5)}
+            onDoubleClick={(event) => {
+              if (lastPointerTypeRef.current === "mouse") {
+                zoomAt({ x: event.clientX, y: event.clientY }, viewerTransform.scale > 1.05 ? 1 : 2.5);
+              }
+            }}
           >
             <img
               className="card-image-zoomed-image"
