@@ -1522,7 +1522,7 @@ export default function RevisionScreen(props: Props) {
       {isLoading ? (
         <section className="revision-panel"><p>Loading your revision workspace…</p></section>
       ) : active?.kind === "question_revision" ? (
-        <section className="revision-panel" aria-live="polite">
+        <section className={`revision-panel${active.phase === "solving" ? " revision-panel-solving" : ""}`} aria-live="polite">
           <div className="revision-session-heading">
             <div>
               <p className="eyebrow">Question revision</p>
@@ -2065,7 +2065,7 @@ export default function RevisionScreen(props: Props) {
         </AnimatePresence>,
         document.body,
       )}
-      {!(active?.kind === "question_revision" && active.phase === "solving") && <MainNavigation activeTab="revision" onNavigate={onNavigate} />}
+      {!(active?.kind === "question_revision" && active.phase === "solving") && {!(active?.kind === "question_revision" && active.phase === "solving") && <MainNavigation activeTab="revision" onNavigate={onNavigate} />}}
     </main>
   );
 }
