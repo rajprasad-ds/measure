@@ -1649,7 +1649,8 @@ export default function RevisionScreen(props: Props) {
                   </div>
                 </div>
               ) : null}
-
+            </>
+          )}
         </section>
       ) : active?.kind === "fact_revision" ? (
         <section className="revision-panel" aria-live="polite">
