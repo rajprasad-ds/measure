@@ -1433,9 +1433,6 @@ export default function RevisionScreen(props: Props) {
     }
   }, [active?.kind, active?.phase]);
 
-  const allAttemptedQuestionsRated =
-    active?.kind === "question_revision" &&
-    timedQuestionIds.every((id) => Boolean(active.feedbackByQuestionId[id]));
   const isFactRevealed =
     active?.kind === "fact_revision" &&
     Boolean(currentFactId && active.revealedFactIds.includes(currentFactId));
@@ -1704,44 +1701,6 @@ export default function RevisionScreen(props: Props) {
             </>
           )}
         </section>
-      {showFactCreator && active?.kind === "question_revision" && feedbackQuestion && feedbackQuestionId && (
-        <div className="revision-fact-creator-backdrop" role="presentation">
-          <section className="revision-fact-creator-sheet" role="dialog" aria-modal="true" aria-label="Create a fact card">
-            <div className="revision-fact-creator-header">
-              <div>
-                <p className="eyebrow">LINKED TO THIS QUESTION</p>
-                <h2>Create fact card</h2>
-              </div>
-              <button type="button" className="account-secondary-button" onClick={() => setShowFactCreator(false)}>
-                Close
-              </button>
-            </div>
-            <FactCardCreator
-              userId={userId}
-              onImageUploadComplete={onImageUploadComplete}
-              initialSubjectId={feedbackQuestion.subjectId}
-              initialChapterId={feedbackQuestion.chapterId}
-              initialTopicIds={feedbackQuestion.topicIds}
-              initialQuestionId={feedbackQuestionId}
-              activeQuestions={[{
-                id: feedbackQuestionId,
-                promptText: feedbackQuestion.promptText,
-                chapterId: feedbackQuestion.chapterId,
-              }]}
-              onCreate={(input) => onCreateLinkedFact(input, feedbackQuestionId)}
-              onCreateLinked={(input) => onCreateLinkedFact(input, feedbackQuestionId)}
-              onDone={(card) => {
-                setShowFactCreator(false);
-                void onCommitted()
-                  .then(() => toggleForgottenFact(feedbackQuestionId, card.id))
-                  .then(() => setFeedbackStep("facts"))
-                  .catch(reportError);
-              }}
-              onError={setError}
-            />
-          </section>
-        </div>
-      )}
       ) : active?.kind === "fact_revision" ? (
         <section className="revision-panel" aria-live="polite">
           <div className="revision-session-heading">
@@ -1978,6 +1937,44 @@ export default function RevisionScreen(props: Props) {
             </section>
           )}
         </>
+      )}
+      {showFactCreator && active?.kind === "question_revision" && feedbackQuestion && feedbackQuestionId && (
+        <div className="revision-fact-creator-backdrop" role="presentation">
+          <section className="revision-fact-creator-sheet" role="dialog" aria-modal="true" aria-label="Create a fact card">
+            <div className="revision-fact-creator-header">
+              <div>
+                <p className="eyebrow">LINKED TO THIS QUESTION</p>
+                <h2>Create fact card</h2>
+              </div>
+              <button type="button" className="account-secondary-button" onClick={() => setShowFactCreator(false)}>
+                Close
+              </button>
+            </div>
+            <FactCardCreator
+              userId={userId}
+              onImageUploadComplete={onImageUploadComplete}
+              initialSubjectId={feedbackQuestion.subjectId}
+              initialChapterId={feedbackQuestion.chapterId}
+              initialTopicIds={feedbackQuestion.topicIds}
+              initialQuestionId={feedbackQuestionId}
+              activeQuestions={[{
+                id: feedbackQuestionId,
+                promptText: feedbackQuestion.promptText,
+                chapterId: feedbackQuestion.chapterId,
+              }]}
+              onCreate={(input) => onCreateLinkedFact(input, feedbackQuestionId)}
+              onCreateLinked={(input) => onCreateLinkedFact(input, feedbackQuestionId)}
+              onDone={(card) => {
+                setShowFactCreator(false);
+                void onCommitted()
+                  .then(() => toggleForgottenFact(feedbackQuestionId, card.id))
+                  .then(() => setFeedbackStep("facts"))
+                  .catch(reportError);
+              }}
+              onError={setError}
+            />
+          </section>
+        </div>
       )}
       {createPortal(
         <AnimatePresence initial={false}>
