@@ -931,6 +931,7 @@ export default function RevisionScreen(props: Props) {
   const [requestedMinutes, setRequestedMinutes] = useState(30);
   const [showFactCreator, setShowFactCreator] = useState(false);
   const [showFactSearch, setShowFactSearch] = useState(false);
+  const [solutionRevealed, setSolutionRevealed] = useState(false);
   const [feedbackIndex, setFeedbackIndex] = useState(0);
   const [feedbackStep, setFeedbackStep] = useState<"solution" | "result" | "cause" | "facts" | "done">("solution");
   const [now, setNow] = useState(Date.now());
@@ -1495,6 +1496,7 @@ export default function RevisionScreen(props: Props) {
     if (active?.kind === "question_revision" && active.phase === "feedback") {
       setFeedbackIndex(0);
       setFeedbackStep("solution");
+      setSolutionRevealed(false);
     }
   }, [active?.kind, active?.phase]);
 
@@ -1537,20 +1539,21 @@ export default function RevisionScreen(props: Props) {
           </div>
           {active.phase === "solving" ? (
             <>
-              <p className="revision-progress">
-                Question {active.currentQuestionIndex + 1} of {active.questionIds.length}
-                {" · "}
-                {formatTime(
-                  (active.timeByQuestionId[currentQuestionId ?? ""] ?? 0) / 1000 +
-                    (active.questionStartedAt === null
-                      ? 0
-                      : (now - active.questionStartedAt) / 1000),
-                )}{" "}
-                on this question
-              </p>
-              <article className="revision-card">
-                <p>{getCardText(currentQuestion)}</p>
-                <CardImage imageId={currentQuestion?.promptImageId} alt="Question prompt" />
+              <div className="revision-solving-meta">
+                <span>QUESTION {active.currentQuestionIndex + 1} / {active.questionIds.length}</span>
+                <span className="revision-question-time">
+                  <small>QUESTION TIME</small>
+                  <strong>{formatTime(
+                    (active.timeByQuestionId[currentQuestionId ?? ""] ?? 0) / 1000 +
+                      (active.questionStartedAt === null ? 0 : (now - active.questionStartedAt) / 1000),
+                  )}</strong>
+                </span>
+              </div>
+              <article className="revision-card revision-session-question">
+                {currentQuestion?.promptText && <p>{currentQuestion.promptText}</p>}
+                <div className="revision-session-image-viewport">
+                  <CardImage imageId={currentQuestion?.promptImageId} alt="Question prompt" />
+                </div>
               </article>
               <div className="revision-actions">
                 <button
@@ -1605,24 +1608,33 @@ export default function RevisionScreen(props: Props) {
                       <span>QUESTION</span><strong>{getCardLocation(feedbackQuestion)}</strong>
                     </div>
                     <p>{getCardText(feedbackQuestion)}</p>
-                    <div className="revision-feedback-question-image">
-                      <CardImage imageId={feedbackQuestion.promptImageId} alt="Question prompt" />
-                    </div>
                   </article>
                   {feedbackStep === "solution" && (
                     <section className="revision-feedback-step" aria-live="polite">
                       <div className="revision-feedback-step-heading"><span>STEP 1</span><h3>Review the solution</h3></div>
                       <p className="revision-feedback-guidance">Take a moment to compare your approach with the solution.</p>
-                      <div className="revision-feedback-solution">
-                        {feedbackQuestion.solutionText && <p>{feedbackQuestion.solutionText}</p>}
-                        {(feedbackQuestion.solutionImageIds ?? (feedbackQuestion.solutionImageId ? [feedbackQuestion.solutionImageId] : [])).map((imageId) => (
-                          <CardImage key={imageId} imageId={imageId} alt="Question solution" />
-                        ))}
-                        {feedbackQuestion.keyInsight && <p><strong>Key insight:</strong> {feedbackQuestion.keyInsight}</p>}
-                        {!feedbackQuestion.solutionText && !(feedbackQuestion.solutionImageIds?.length || feedbackQuestion.solutionImageId) && <p>No solution has been added to this question card yet.</p>}
+                      <div className="revision-solution-flip">
+                        <div className={`revision-solution-flip-inner${solutionRevealed ? " is-revealed" : ""}`}>
+                          <div className="revision-solution-flip-face revision-solution-flip-front">
+                            <div className="revision-solution-hidden-mark">?</div>
+                            <strong>Solution hidden</strong>
+                          </div>
+                          <div className="revision-solution-flip-face revision-solution-flip-back">
+                            {feedbackQuestion.solutionText && <p>{feedbackQuestion.solutionText}</p>}
+                            {(feedbackQuestion.solutionImageIds ?? (feedbackQuestion.solutionImageId ? [feedbackQuestion.solutionImageId] : [])).map((imageId) => (
+                              <CardImage key={imageId} imageId={imageId} alt="Question solution" />
+                            ))}
+                            {feedbackQuestion.keyInsight && <p><strong>Key insight:</strong> {feedbackQuestion.keyInsight}</p>}
+                            {!feedbackQuestion.solutionText && !(feedbackQuestion.solutionImageIds?.length || feedbackQuestion.solutionImageId) && <p>No solution has been added to this question card yet.</p>}
+                          </div>
+                        </div>
                       </div>
                       <div className="revision-feedback-actions">
-                        <button type="button" className="start-button" onClick={() => setFeedbackStep("result")}>Continue to outcome</button>
+                        {!solutionRevealed ? (
+                          <button type="button" className="start-button" onClick={() => setSolutionRevealed(true)}>Reveal solution</button>
+                        ) : (
+                          <button type="button" className="start-button" onClick={() => setFeedbackStep("result")}>Continue to outcome</button>
+                        )}
                       </div>
                     </section>
                   )}
@@ -1744,6 +1756,8 @@ export default function RevisionScreen(props: Props) {
                           if (feedbackIndex < timedQuestionIds.length - 1) {
                             setFeedbackIndex((index) => index + 1);
                             setFeedbackStep("solution");
+                            setSolutionRevealed(false);
+                            setShowFactSearch(false);
                           } else {
                             void finishQuestionFeedback();
                           }
