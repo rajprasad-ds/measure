@@ -314,6 +314,7 @@ export async function submitQuestionRevisionFeedback(
     endedEarly: boolean;
     feedbackByQuestionId: Record<string, QuestionRevisionResult>;
     forgottenFactIdsByQuestionId: Record<string, string[]>;
+    causeByQuestionId?: Record<string, import("../../lib/causes").Cause>;
     newFactDraftsByQuestionId: ActiveQuestionRevision["newFactDraftsByQuestionId"];
     now?: Date;
   },
@@ -416,6 +417,9 @@ export async function submitQuestionRevisionFeedback(
           sessionId: active.sessionId,
           reviewedAt,
           result,
+          cause: result === "wrong" || result === "couldnt_solve"
+            ? options.causeByQuestionId?.[questionId]
+            : undefined,
           timeMs: timeByQuestionId[questionId],
           forgottenFactIds: forgottenIds,
           updatedAt: reviewedAt,
