@@ -386,12 +386,18 @@ export async function submitQuestionRevisionFeedback(
           throw new Error("A question in this revision session is unavailable.");
         }
         const result = options.feedbackByQuestionId[questionId];
+        const cause = result === "wrong" || result === "couldnt_solve"
+          ? options.causeByQuestionId?.[questionId]
+          : undefined;
+        if ((result === "wrong" || result === "couldnt_solve") && !cause) {
+          throw new Error("Choose why this question went wrong before saving feedback.");
+        }
         const forgottenIds =
-          result === "wrong" || result === "couldnt_solve"
+          cause === "missing_fact"
             ? [...new Set(options.forgottenFactIdsByQuestionId[questionId] ?? [])]
             : [];
         const newFactDrafts =
-          result === "wrong" || result === "couldnt_solve"
+          cause === "missing_fact"
             ? options.newFactDraftsByQuestionId[questionId] ?? []
             : [];
         const linkedFactIds = new Set(
@@ -417,9 +423,7 @@ export async function submitQuestionRevisionFeedback(
           sessionId: active.sessionId,
           reviewedAt,
           result,
-          cause: result === "wrong" || result === "couldnt_solve"
-            ? options.causeByQuestionId?.[questionId]
-            : undefined,
+          cause,
           timeMs: timeByQuestionId[questionId],
           forgottenFactIds: forgottenIds,
           updatedAt: reviewedAt,
