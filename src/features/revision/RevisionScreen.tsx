@@ -1615,8 +1615,9 @@ export default function RevisionScreen(props: Props) {
                       <div className="revision-solution-flip">
                         <div className={`revision-solution-flip-inner${solutionRevealed ? " is-revealed" : ""}`}>
                           <div className="revision-solution-flip-face revision-solution-flip-front">
+                            {feedbackQuestion.promptImageId && <CardImage imageId={feedbackQuestion.promptImageId} alt="Question prompt" />}
                             <div className="revision-solution-hidden-mark">?</div>
-                            <strong>Solution hidden</strong>
+                            <strong>Tap reveal to see the solution</strong>
                           </div>
                           <div className="revision-solution-flip-face revision-solution-flip-back">
                             {feedbackQuestion.solutionText && <p>{feedbackQuestion.solutionText}</p>}
