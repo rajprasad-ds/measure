@@ -182,9 +182,8 @@ async function startOAuth(request: Request, env: Env, user: AuthenticatedUser): 
     response_type: "code",
     scope: `openid email ${DRIVE_SCOPE}`,
     access_type: "offline",
-    // Ask for consent when establishing or repairing a connection. For an
-    // already-connected account, selecting the Google account is sufficient;
-    // don't force a consent screen on every reconnect.
+    // Explicit reconnects may switch Google accounts. Request consent so a
+    // refresh token is issued for the selected account when necessary.
     prompt: "consent select_account",
     include_granted_scopes: "true",
     state,
