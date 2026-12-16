@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && npm run typecheck:worker && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "typecheck:worker": "tsc --ignoreConfig --noEmit --target ES2022 --module ESNext --lib ES2022,DOM --skipLibCheck --strict worker/index.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.119.0",

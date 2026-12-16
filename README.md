@@ -107,8 +107,9 @@ Question source metadata is intentionally not collected. A question card needs
 an image of the question. A fact card needs images for both prompt and answer.
 Optional text helps search and recall. Photos are compressed and kept offline
 on the device.
-Cloud metadata can sync their IDs, but photo backup/download is not enabled yet;
-Google Drive upload is still planned.
+Cloud metadata syncs their IDs, and Google Drive stores photo backups. Downloaded
+photos are cached in IndexedDB so revision sessions can prepare their complete
+image queue before the revision timer starts.
 
 The current in-progress session and feedback are saved locally in IndexedDB.
 After a reload or reopen, the app offers **Resume session** or **Discard
@@ -159,20 +160,58 @@ Supabase **Authentication → URL Configuration** as the site URL and an allowed
 redirect URL. Add a preview hostname to the allow list only if you intend to
 test email confirmation from that preview.
 
-## Google Drive setup (photo backup)
+## Google Drive setup (backend-managed OAuth)
 
-Photos are uploaded to your own Google Drive account through the
-`drive.file` scope only (files the app creates; never public links).
+Google Drive authorization is managed by the Cloudflare Worker. The browser
+never stores a Google refresh token or receives a Google access token. The
+Worker encrypts refresh tokens with AES-256-GCM before storing them in a
+Supabase table that is inaccessible to browser roles.
 
-1. Create a Google Cloud project, enable the **Google Drive API**, and
-   configure the OAuth consent screen (publish it to production; testing-mode
-   consents expire after seven days).
-2. Create an **OAuth Web client ID**. Authorized JavaScript origins:
-   `http://localhost:5173` and your production hostname.
-3. Add `VITE_GOOGLE_CLIENT_ID` to `.env.local` (local) and as a Cloudflare
-   build variable (production). Never commit it.
-4. The app creates a folder named **JEE Practice** in your Drive on first
-   upload and reuses it on every device.
+1. Enable the **Google Drive API** in your Google Cloud project and configure
+   the OAuth consent screen. Publish the consent screen to production; Google
+   testing-mode refresh tokens expire after seven days.
+2. Create an OAuth **Web application** client. Add the exact Worker callback
+   URL to **Authorized redirect URIs**:
+   `https://YOUR-WORKER-HOST/api/drive/oauth/callback`.
+   Use the same callback URL in `GOOGLE_REDIRECT_URI`.
+3. Apply
+   `supabase/migrations/20261216090000_google_drive_backend_oauth.sql`
+   in the Supabase SQL editor.
+4. Set the following Cloudflare Worker secrets (never put these in Vite
+   `VITE_*` variables or commit them):
+   - `SUPABASE_URL`
+   - `SUPABASE_ANON_KEY`
+   - `SUPABASE_SERVICE_ROLE_KEY`
+   - `GOOGLE_CLIENT_ID`
+   - `GOOGLE_CLIENT_SECRET`
+   - `GOOGLE_REDIRECT_URI`
+   - `TOKEN_ENCRYPTION_KEY`
+5. Set the non-secret Worker variable `ALLOWED_APP_ORIGINS` to a comma-separated
+   list of exact application origins, for example
+   `https://measure.example.com,https://your-preview.workers.dev`.
+6. Generate a fresh 32-byte encryption key and base64-encode it. For example,
+   with Node.js:
+   `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`.
+   Store the result as the `TOKEN_ENCRYPTION_KEY` Worker secret. Back it up
+   securely: losing it makes existing encrypted refresh tokens unreadable.
+7. Add each secret using `npx wrangler secret put SECRET_NAME`, then deploy
+   the Worker. Do not add the service-role key or Google client secret to
+   `wrangler.jsonc`.
+8. For local development, create an ignored `.dev.vars` file with the same
+   Worker settings, but use
+   `GOOGLE_REDIRECT_URI=http://localhost:8787/api/drive/oauth/callback` and
+   `ALLOWED_APP_ORIGINS=http://localhost:5173`. Add that local callback URL
+   to the Google OAuth client's Authorized redirect URIs. Run
+   `npx wrangler dev --port 8787` in a second terminal and use the Vite
+   development server; Vite proxies `/api` requests to the local Worker.
+9. On the first connection, Measure redirects to Google. The Worker validates
+   a short-lived, single-use OAuth state, exchanges the authorization code,
+   encrypts the refresh token, and redirects back to the app. Later browser
+   reloads restore connection status from the backend; expired access tokens
+   are refreshed by the Worker.
 
-Set up Supabase first (the app syncs card metadata there; Drive only holds the
-photo files).
+The Worker uses the Supabase service role only server-side. The
+`google_drive_connections` and `google_drive_oauth_states` tables deny access
+to `anon` and `authenticated` roles. Keep the Supabase service-role key and
+token-encryption key private. The app requests the Google `drive.file` scope
+and creates a **JEE Practice** folder in the connected Drive.

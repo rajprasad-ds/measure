@@ -12,6 +12,8 @@ import type {
 import { getChapter, getSubject } from "../../syllabus";
 import { CAUSE_OPTIONS, getCauseLabel, type Cause } from "../../lib/causes";
 import CardImage from "../images/CardImage";
+import { cacheDownloadedImageBlob, getImageRecord, getLocalImageBlob } from "../images/imageRepository";
+import { driveImageStore, getDriveConnectionStatus } from "../images/driveImageStore";
 import CardPicker from "../cards/CardPicker";
 import FactCardCreator from "../cards/FactCardCreator";
 import MainNavigation from "../navigation/MainNavigation";
@@ -259,7 +261,7 @@ function FactQueueCard({
           fallback={card.kind}
         />
         <span className="revision-fact-tile-content">
-          <span className="revision-fact-tile-heading">
+          <span className={`revision-fact-tile-heading${(card.promptText?.length ?? 0) > 100 ? " is-long" : (card.promptText?.length ?? 0) > 55 ? " is-medium" : ""}`}>
             <strong>{card.promptText || "Photo recall prompt"}</strong>
             <span>{card.kind}</span>
           </span>
@@ -1201,10 +1203,73 @@ export default function RevisionScreen(props: Props) {
     }
   }
 
+  async function preparePlannedSessionImages(plan: RevisionPlanRecord, sessionId: string) {
+    const planned = plan.sessions.find((item) => item.id === sessionId && item.status === "planned");
+    if (!planned) throw new Error("That planned revision session is no longer available.");
+
+    const questionCards = planned.questionIds
+      .map((id) => questions.find((card) => card.id === id))
+      .filter((card): card is QuestionCard => Boolean(card));
+    const factCardsForSession = planned.factIds
+      .map((id) => facts.find((card) => card.id === id))
+      .filter((card): card is FactCard => Boolean(card));
+    if (questionCards.length !== planned.questionIds.length || factCardsForSession.length !== planned.factIds.length) {
+      throw new Error("Some cards in this planned revision session are not available on this device. Sync your cards before starting.");
+    }
+
+    const imageIds = Array.from(new Set([
+      ...questionCards.flatMap((card) => [
+        card.promptImageId,
+        card.solutionImageId,
+        card.smarterApproachImageId,
+        ...(card.solutionImageIds ?? []),
+      ]),
+      ...factCardsForSession.flatMap((card) => [card.promptImageId, card.contentImageId]),
+    ].filter((id): id is string => Boolean(id))));
+
+    const missingRemote: Array<{ id: string; remoteId: string }> = [];
+    for (const id of imageIds) {
+      const record = await getImageRecord(id);
+      if (!record || record.ownerUserId !== userId) {
+        throw new Error("A required revision image is missing or belongs to another Measure account.");
+      }
+      if (await getLocalImageBlob(id, userId)) continue;
+      if (!record.remoteId) {
+        throw new Error("A required revision image has no local copy or Google Drive backup. The session has not started.");
+      }
+      missingRemote.push({ id, remoteId: record.remoteId });
+    }
+
+    if (missingRemote.length === 0) return;
+    const status = await getDriveConnectionStatus(userId);
+    if (!status.connected) {
+      setError("This revision session has images that need Google Drive. Connect Drive first; your planned session is saved.");
+      await onConnectDrive();
+      return false;
+    }
+
+    let nextIndex = 0;
+    const worker = async () => {
+      while (nextIndex < missingRemote.length) {
+        const item = missingRemote[nextIndex++];
+        const blob = await driveImageStore.download(item.remoteId, userId);
+        await cacheDownloadedImageBlob(item.id, userId, blob);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(3, missingRemote.length) }, () => worker()));
+    const stillMissing = await Promise.all(imageIds.map(async (id) => !(await getLocalImageBlob(id, userId))));
+    if (stillMissing.some(Boolean)) {
+      throw new Error("Some revision images are still unavailable. Retry preparation; the planned session is saved.");
+    }
+    return true;
+  }
+
   async function beginSession(plan: RevisionPlanRecord, sessionId: string) {
     setIsWorking(true);
     setError(null);
     try {
+      const ready = await preparePlannedSessionImages(plan, sessionId);
+      if (ready === false) return;
       const snapshot = await startPlannedRevisionSession(
         userId,
         plan.id,
@@ -1234,12 +1299,21 @@ export default function RevisionScreen(props: Props) {
             Math.min(Date.now(), current.endsAt) - current.questionStartedAt,
           );
       }
+      const segmentEnd = Math.min(Date.now(), current.endsAt);
+      const activitySegments = [
+        ...(current.activitySegments ?? []),
+        ...(current.activeSegmentStartedAt == null
+          ? []
+          : [{ startedAt: current.activeSegmentStartedAt, endedAt: segmentEnd }]),
+      ].filter((segment) => segment.endedAt > segment.startedAt);
       return {
         ...current,
         phase: "feedback",
         endedEarly,
         questionStartedAt: null,
         timeByQuestionId,
+        activitySegments,
+        activeSegmentStartedAt: null,
       };
     });
     setActive(updated);

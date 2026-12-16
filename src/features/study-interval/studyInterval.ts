@@ -26,6 +26,8 @@ export type PracticeSessionTime = {
   startedAt: string;
   endedAt: string;
   activitySegments?: Array<{ startedAt: string; endedAt: string }>;
+  activeTimeMs?: number;
+  feedbackSubmittedAt?: string;
 };
 
 export type PracticeTimelineSegment = {
@@ -187,10 +189,27 @@ export function getPracticeTimelineSegments(
   const segments: PracticeTimelineSegment[] = [];
 
   for (const session of sessions) {
-    const activitySegments =
-      session.activitySegments?.length
+    let activitySegments =
+      session.activitySegments !== undefined
         ? session.activitySegments
         : [{ startedAt: session.startedAt, endedAt: session.endedAt }];
+
+    // Older question-revision records stored the whole start-to-feedback
+    // interval as activity. Their activeTimeMs contains solving time only, so
+    // trim that legacy wall-clock segment to avoid counting feedback.
+    if (
+      session.sessionKind === "question_revision" &&
+      session.activitySegments?.length === 1 &&
+      session.activeTimeMs !== undefined &&
+      session.feedbackSubmittedAt === session.endedAt &&
+      session.activitySegments[0].endedAt === session.endedAt
+    ) {
+      const start = Date.parse(session.activitySegments[0].startedAt);
+      const activeEnd = Math.min(start + Math.max(0, session.activeTimeMs), Date.parse(session.endedAt));
+      activitySegments = activeEnd > start
+        ? [{ startedAt: new Date(start).toISOString(), endedAt: new Date(activeEnd).toISOString() }]
+        : [];
+    }
     for (const activitySegment of activitySegments) {
       const sessionStartAt = Date.parse(activitySegment.startedAt);
       const sessionEndAt = Date.parse(activitySegment.endedAt);

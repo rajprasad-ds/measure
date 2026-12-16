@@ -609,16 +609,41 @@ function App() {
 
   useEffect(() => {
     let cancelled = false;
-    void prepareDriveConnection()
-      .then(() => { if (!cancelled) setDriveConnectionStatus("idle"); })
+    if (!authUser) {
+      setDriveConnectionStatus("idle");
+      setDriveConnectionError(null);
+      return () => { cancelled = true; };
+    }
+    void prepareDriveConnection(authUser.id)
+      .then(async (status) => {
+        if (cancelled || !status) return;
+        setDriveConnectionStatus(status.connected ? "connected" : status.status === "reauthorization_required" ? "error" : "idle");
+        setDriveConnectionError(status.status === "reauthorization_required"
+          ? "Google Drive authorization needs to be renewed. Reconnect Drive to continue."
+          : null);
+        const params = new URLSearchParams(window.location.search);
+        const callbackStatus = params.get("drive_connection");
+        if (callbackStatus) {
+          params.delete("drive_connection");
+          const query = params.toString();
+          window.history.replaceState({}, "", window.location.pathname + (query ? `?${query}` : "") + window.location.hash);
+          if (callbackStatus === "error") {
+            setDriveConnectionStatus("error");
+            setDriveConnectionError("Google Drive authorization was not completed. Please try again.");
+          } else if (callbackStatus === "success" && status.connected) {
+            await retryFailedUploads(authUser.id);
+          }
+        }
+        if (status.connected) void performSync(authUser);
+      })
       .catch((error: unknown) => {
         if (!cancelled) {
           setDriveConnectionStatus("error");
-          setDriveConnectionError(error instanceof Error ? error.message : "Could not load Google Drive authorization.");
+          setDriveConnectionError(error instanceof Error ? error.message : "Could not load Google Drive connection.");
         }
       });
     return () => { cancelled = true; };
-  }, []);
+  }, [authUser?.id]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -1126,20 +1151,15 @@ function App() {
     if (!authUser || driveConnectionStatus === "connecting") return false;
     setDriveConnectionStatus("connecting");
     setDriveConnectionError(null);
-    setSyncStatus("syncing");
-    setSyncError(null);
     try {
+      // OAuth is a top-level redirect. The Worker stores the refresh token;
+      // after Google redirects back, the status effect restores the connection.
       await driveImageStore.reconnect(authUser.id);
-      setDriveConnectionStatus("connected");
-      await retryFailedUploads(authUser.id);
-      await performSync(authUser);
       return true;
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not connect Google Drive.";
       setDriveConnectionStatus("error");
       setDriveConnectionError(message);
-      setSyncStatus("error");
-      setSyncError(message);
       return false;
     }
   }

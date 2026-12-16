@@ -67,13 +67,10 @@ function makeSessionRecord(
     chapter: isQuestion ? "Revision plan" : "Revision plan",
     startedAt,
     endedAt,
-    activitySegments:
-      snapshot.kind === "fact_revision"
-        ? snapshot.activitySegments.map((segment) => ({
-            startedAt: new Date(segment.startedAt).toISOString(),
-            endedAt: new Date(segment.endedAt).toISOString(),
-          }))
-        : [{ startedAt, endedAt }],
+    activitySegments: (snapshot.activitySegments ?? []).map((segment) => ({
+      startedAt: new Date(segment.startedAt).toISOString(),
+      endedAt: new Date(segment.endedAt).toISOString(),
+    })),
     plannedDurationMinutes: planned.plannedDurationMinutes,
     status:
       snapshot.kind === "question_revision" && snapshot.endedEarly
@@ -194,6 +191,8 @@ export async function startPlannedRevisionSession(
               currentQuestionIndex: 0,
               timeByQuestionId: {},
               questionStartedAt: now,
+              activitySegments: [],
+              activeSegmentStartedAt: now,
               feedbackByQuestionId: {},
               forgottenFactIdsByQuestionId: {},
               newFactDraftsByQuestionId: {},
@@ -246,6 +245,13 @@ export async function loadActiveRevision(
       endedEarly: now.getTime() < active.endsAt,
       questionStartedAt: null,
       timeByQuestionId,
+      activitySegments: [
+        ...(active.activitySegments ?? []),
+        ...((active.activeSegmentStartedAt ?? active.startedAt) == null
+          ? []
+          : [{ startedAt: active.activeSegmentStartedAt ?? active.startedAt, endedAt: Math.min(now.getTime(), active.endsAt) }]),
+      ].filter((segment) => segment.endedAt > segment.startedAt),
+      activeSegmentStartedAt: null,
     };
     await database.activeRevision.put(feedback);
     return feedback;
@@ -552,8 +558,24 @@ export async function submitQuestionRevisionFeedback(
         (total, id) => total + timeByQuestionId[id],
         0,
       );
+      const questionActivitySegments = [
+        ...(active.activitySegments ?? []),
+        ...(active.activeSegmentStartedAt == null || active.activeSegmentStartedAt === undefined
+          ? []
+          : [{ startedAt: active.activeSegmentStartedAt, endedAt: Math.min(now.getTime(), active.endsAt) }]),
+      ].filter((segment) => segment.endedAt > segment.startedAt);
+      if (questionActivitySegments.length === 0 && totalTimeMs > 0) {
+        questionActivitySegments.push({
+          startedAt: active.startedAt,
+          endedAt: Math.min(active.startedAt + totalTimeMs, active.endsAt),
+        });
+      }
       const record: SessionRecord = {
-        ...makeSessionRecord(active, planned, startedAt, endedAt),
+        ...makeSessionRecord({
+          ...active,
+          activitySegments: questionActivitySegments,
+          activeSegmentStartedAt: null,
+        }, planned, startedAt, endedAt),
         feedbackSubmittedAt: endedAt,
         status: options.endedEarly ? "ended_early" : "completed",
         rightCount,

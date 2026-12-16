@@ -62,7 +62,7 @@ export default function ImageInput({
     let cancelled = false;
     let objectUrl = "";
     if (!imageId) { setPreviewUrl(""); return; }
-    void getLocalImageBlob(imageId).then((blob) => {
+    void getLocalImageBlob(imageId, ownerUserId).then((blob) => {
       if (cancelled) return;
       if (blob) { objectUrl = URL.createObjectURL(blob); setPreviewUrl(objectUrl); }
       else setPreviewUrl("");
@@ -117,10 +117,9 @@ export default function ImageInput({
   async function reconnectDrive() {
     try {
       if (!ownerUserId) throw new Error("Sign in to back up this photo.");
-      const connection = driveImageStore.reconnect(ownerUserId);
-      if (!ownerUserId) throw new Error("Sign in to back up this photo.");
-      if (imageId) await resetImageUpload(imageId, ownerUserId);
-      await connection; await processUploadQueue(ownerUserId); onUploadComplete?.();
+      // The Worker OAuth flow navigates away and returns to Measure. The app's
+      // post-callback connection check resumes the upload queue.
+      await driveImageStore.reconnect(ownerUserId);
     } catch (reconnectError) {
       setError(reconnectError instanceof Error ? reconnectError.message : "Could not reconnect Google Drive.");
     }

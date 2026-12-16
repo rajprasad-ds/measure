@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
 import { createPortal } from "react-dom";
-import { getImageRecord, getLocalImageBlob } from "./imageRepository";
+import { cacheDownloadedImageBlob, getImageRecord, getLocalImageBlob } from "./imageRepository";
 import { driveImageStore } from "./driveImageStore";
 
 type Props = {
@@ -13,6 +13,7 @@ type Props = {
 type Point = { x: number; y: number };
 type ViewerTransform = { scale: number; x: number; y: number };
 
+const imageDownloadFlights = new Map<string, Promise<Blob>>();
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const distance = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y);
 const midpoint = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
@@ -46,7 +47,6 @@ export default function CardImage({ imageId, alt, onConnectDrive, zoomable = fal
   useEffect(() => {
     let cancelled = false;
     let objectUrl = "";
-    let downloading = false;
 
     async function load() {
       setNaturalSize(null);
@@ -58,7 +58,16 @@ export default function CardImage({ imageId, alt, onConnectDrive, zoomable = fal
       }
       setLoading(true);
       try {
-        const blob = await getLocalImageBlob(imageId);
+        const record = await getImageRecord(imageId);
+        if (cancelled) return;
+        if (!record) {
+          setUrl("");
+          setLoadError("Photo metadata is unavailable on this device.");
+          setLoading(false);
+          return;
+        }
+        const ownerUserId = record.ownerUserId;
+        const blob = await getLocalImageBlob(imageId, ownerUserId);
         if (cancelled) return;
         if (blob) {
           objectUrl = URL.createObjectURL(blob);
@@ -67,16 +76,23 @@ export default function CardImage({ imageId, alt, onConnectDrive, zoomable = fal
           setLoading(false);
           return;
         }
-        const record = await getImageRecord(imageId);
-        if (cancelled) return;
-        if (!record?.remoteId) {
+        if (!record.remoteId || !ownerUserId) {
           setUrl("");
           setLoadError("Photo isn’t downloaded on this device yet.");
           setLoading(false);
           return;
         }
-        downloading = true;
-        const driveBlob = await driveImageStore.download(record.remoteId);
+        let download = imageDownloadFlights.get(imageId);
+        if (!download) {
+          download = driveImageStore.download(record.remoteId, ownerUserId)
+            .then(async (driveBlob) => {
+              await cacheDownloadedImageBlob(imageId, ownerUserId, driveBlob);
+              return driveBlob;
+            })
+            .finally(() => imageDownloadFlights.delete(imageId));
+          imageDownloadFlights.set(imageId, download);
+        }
+        const driveBlob = await download;
         if (cancelled) return;
         objectUrl = URL.createObjectURL(driveBlob);
         setUrl(objectUrl);
@@ -86,8 +102,6 @@ export default function CardImage({ imageId, alt, onConnectDrive, zoomable = fal
         if (cancelled) return;
         setLoadError(error instanceof Error ? error.message : "Could not load this photo.");
         setLoading(false);
-      } finally {
-        if (!downloading) setLoading(false);
       }
     }
     void load();
@@ -108,8 +122,9 @@ export default function CardImage({ imageId, alt, onConnectDrive, zoomable = fal
   }, [isZoomOpen]);
 
   const needsDriveConnection = Boolean(
-    loadError?.includes("Google Drive needs to be connected") ||
-    loadError?.includes("authorization expired or was revoked"),
+    loadError?.includes("Google Drive is not connected") ||
+    loadError?.includes("authorization needs to be renewed") ||
+    loadError?.includes("Reconnect Drive"),
   );
 
   async function connectDrive() {

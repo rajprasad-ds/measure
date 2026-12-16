@@ -63,6 +63,8 @@ export type ActiveQuestionRevision = {
   currentQuestionIndex: number;
   timeByQuestionId: Record<string, number>;
   questionStartedAt: number | null;
+  activitySegments: Array<{ startedAt: number; endedAt: number }>;
+  activeSegmentStartedAt: number | null;
   feedbackByQuestionId: Record<string, QuestionRevisionResult>;
   forgottenFactIdsByQuestionId: Record<string, string[]>;
   causeByQuestionId?: Record<string, Cause>;

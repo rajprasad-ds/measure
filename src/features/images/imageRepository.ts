@@ -70,8 +70,27 @@ export async function saveImageFile(
   }
 }
 
-export async function getLocalImageBlob(id: string): Promise<Blob | undefined> {
+export async function getLocalImageBlob(id: string, ownerUserId?: string): Promise<Blob | undefined> {
+  if (ownerUserId) {
+    const record = await database.localImages.get(id);
+    if (!record || record.ownerUserId !== ownerUserId) return undefined;
+  }
   return (await database.localImageBlobs.get(id))?.blob;
+}
+
+export async function cacheDownloadedImageBlob(
+  id: string,
+  ownerUserId: string,
+  blob: Blob,
+): Promise<void> {
+  if (!ownerUserId || !blob.size) throw new Error("Downloaded photo is invalid.");
+  await database.transaction("rw", database.localImages, database.localImageBlobs, async () => {
+    const record = await database.localImages.get(id);
+    if (!record || record.ownerUserId !== ownerUserId || !record.remoteId) {
+      throw new Error("Photo ownership changed. The downloaded photo was not cached.");
+    }
+    await database.localImageBlobs.put({ id, blob });
+  });
 }
 
 export async function getImageRecord(id: string): Promise<LocalImageRecord | undefined> {
