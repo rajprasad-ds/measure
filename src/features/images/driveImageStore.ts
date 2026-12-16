@@ -22,7 +22,7 @@ export interface ImageStore {
 type DriveStatus = { connected: boolean; status: "connected" | "disconnected" | "reauthorization_required"; googleEmail: string | null };
 const connectionByOwner = new Map<string, DriveStatus>();
 const statusFlights = new Map<string, Promise<DriveStatus>>();
-let running = false;
+const runningOwners = new Set<string>();
 const lastAttemptAtById = new Map<string, number>();
 
 async function getMeasureSession(ownerUserId: string) {
@@ -166,8 +166,8 @@ export async function processUploadQueue(
   onProgress?: (progress: UploadQueueProgress) => void,
 ): Promise<void> {
   if (!ownerUserId) throw new Error("A signed-in account is required to upload photos.");
-  if (running) return;
-  running = true;
+  if (runningOwners.has(ownerUserId)) return;
+  runningOwners.add(ownerUserId);
   try {
     const pending = await getPendingImages(ownerUserId);
     if (pending.length === 0) {
@@ -220,10 +220,10 @@ export async function processUploadQueue(
       }
     }
   } finally {
-    running = false;
+    runningOwners.delete(ownerUserId);
   }
 }
 
 export function isUploadQueueRunning(): boolean {
-  return running;
+  return runningOwners.size > 0;
 }
