@@ -61,12 +61,16 @@ build. Use `npm run build` to verify the app before deployment.
    revision-session fields, question reviews, and revision scheduling fields.
    The current app's cloud history sync requires this migration; without it,
    session pulls fail and data from other devices will not load.
-13. In **Authentication → URL Configuration**, add the local redirect URL
+13. Run `supabase/migrations/20261216090000_google_drive_backend_oauth.sql` and
+   `supabase/migrations/20261216110000_google_drive_google_subject.sql` to add
+   backend-only encrypted Google Drive credentials and one-time OAuth state.
+   Browser roles have no access to either table.
+14. In **Authentication → URL Configuration**, add the local redirect URL
    `http://localhost:5173/**` (and `http://127.0.0.1:5173/**` if using that
    address) to the redirect allow list.
-14. Keep email/password authentication enabled. With email confirmation
+15. Keep email/password authentication enabled. With email confirmation
    enabled, new users must confirm the email before signing in.
-15. Start the app locally, create an account, and test a session. Existing
+16. Start the app locally, create an account, and test a session. Existing
     device-only sessions are not uploaded automatically; while signed in, use
     **Import local data to this account** to opt into uploading it.
 
@@ -80,6 +84,49 @@ Each account can only access its own data. The syllabus catalog remains in
 attempts store the actual subject/chapter for each question. Attempts do not
 store live question numbers. Existing saved sessions remain unchanged and do
 not receive fabricated attempt records.
+
+## Google Drive backend OAuth
+
+Google Drive authorization is handled by the Cloudflare Worker. The browser
+never receives or stores a Google refresh token. Configure a Google OAuth
+**Web application** client with this exact authorized redirect URI:
+
+```text
+https://YOUR_MEASURE_DOMAIN/api/drive/oauth/callback
+```
+
+Set these Worker variables in Cloudflare:
+
+- `SUPABASE_URL` — project URL.
+- `SUPABASE_ANON_KEY` — Supabase publishable/anon key used to validate the user's session.
+- `GOOGLE_CLIENT_ID` — Google OAuth web client ID.
+- `GOOGLE_REDIRECT_URI` — exact callback URL registered in Google Cloud.
+- `ALLOWED_APP_ORIGINS` — comma-separated exact frontend origins, e.g. `https://YOUR_MEASURE_DOMAIN`.
+
+Store these as Cloudflare Worker secrets (never commit them):
+
+```sh
+npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
+npx wrangler secret put GOOGLE_CLIENT_SECRET
+npx wrangler secret put TOKEN_ENCRYPTION_KEY
+```
+
+Generate the encryption key as a random 32-byte value encoded in base64. For
+example, with Node.js:
+
+```sh
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
+```
+
+For local Worker development, create an ignored `.dev.vars` file with the
+same Worker values. The Vite app proxies `/api` to the local Worker on port
+8787, so run `npx wrangler dev --port 8787` in a second terminal alongside
+`npm run dev`. Do not use production credentials in an untrusted local environment.
+
+The Worker refreshes Google access tokens server-side and scopes every Drive
+operation to the authenticated Measure user. A browser reload therefore does
+not require another Google authorization unless the user revokes access or
+Google invalidates the refresh token.
 
 ## Data and offline behavior
 
