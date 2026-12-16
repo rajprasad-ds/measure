@@ -172,6 +172,7 @@ function App() {
   const activeSessionWriteTimeout = useRef<number | null>(null);
   const activeSessionWriteQueue = useRef<Promise<void>>(Promise.resolve());
   const previousAuthUserId = useRef<string | null>(null);
+  const driveOAuthReturnPending = useRef(new URLSearchParams(window.location.search).has("drive_connection"));
   const accountDataLoadVersion = useRef(0);
   const expiredSessionCleanupInProgress = useRef(false);
 
@@ -850,7 +851,7 @@ function App() {
     setFactCards((current) => current.map((item) => item.id === card.id ? card : item));
   }
 
-  async function performSync(user: User, afterSessionSubmission = false) {
+  async function performSync(user: User, afterSessionSubmission = false, skipDrivePhotos = false) {
     if (session?.phase === "feedback" && !afterSessionSubmission) return;
     if (syncInProgress.current) {
       syncRequestedAgain.current = true;
@@ -874,6 +875,7 @@ function App() {
       // a browser-memory token or a race with the connection-status effect.
       const driveStatus = await getDriveConnectionStatus(user.id);
       setDriveConnectionStatus(driveStatus.connected ? "connected" : driveStatus.status === "reauthorization_required" ? "error" : "idle");
+      if (driveStatus.connected) setDriveConnectionError(null);
 
       // Older fact cards may already contain image IDs whose image records were
       // left in the initial "local" state. Enqueue those existing attachments
@@ -890,7 +892,7 @@ function App() {
 
       // Upload photos only when the backend confirms a persistent Drive
       // connection. A Drive failure is isolated from metadata sync.
-      if (driveStatus.connected) {
+      if (driveStatus.connected && !skipDrivePhotos) {
         setSyncPhase("photos");
         setPhotoUploadProgress({ completed: 0, total: 0, failed: 0, currentImageId: null });
         setDriveConnectionError(null);
@@ -918,7 +920,7 @@ function App() {
         // Supabase failure is reported as a cloud-sync failure, not a Drive one.
         setSyncPhase("finalizing");
         await syncAccountSessions(user, handleSessionSyncProgress, handleFactCardSyncProgress);
-      } else {
+      } else if (!driveStatus.connected) {
         setDriveConnectionStatus(driveStatus.status === "reauthorization_required" ? "error" : "idle");
         setDriveConnectionError(driveStatus.status === "reauthorization_required"
           ? "Google Drive authorization needs to be renewed. Reconnect Drive to continue photo backup."
@@ -981,7 +983,7 @@ function App() {
       syncInProgress.current = false;
       if (syncRequestedAgain.current) {
         syncRequestedAgain.current = false;
-        void performSync(user, afterSessionSubmission);
+        void performSync(user, afterSessionSubmission, skipDrivePhotos);
       }
     }
   }
@@ -1009,7 +1011,11 @@ function App() {
       return;
     }
 
-    void performSync(authUser);
+    const justReturnedFromDriveOAuth = driveOAuthReturnPending.current;
+    driveOAuthReturnPending.current = false;
+    // Establishing OAuth is not itself a request to upload every pending photo.
+    // The next explicit Sync now (or ordinary future startup sync) handles that.
+    void performSync(authUser, false, justReturnedFromDriveOAuth);
     const retryWhenOnline = () => void performSync(authUser);
     window.addEventListener("online", retryWhenOnline);
     return () => window.removeEventListener("online", retryWhenOnline);
