@@ -128,6 +128,13 @@ operation to the authenticated Measure user. A browser reload therefore does
 not require another Google authorization unless the user revokes access or
 Google invalidates the refresh token.
 
+**Google OAuth publishing status matters:** if the consent screen is an
+External app left in **Testing**, Google issues refresh tokens that expire
+after 7 days for Drive scopes. Before relying on long-lived connections, move
+the OAuth app to **In production** and complete any verification Google
+requires. The backend still handles revocation, inactivity, and other token
+expiry cases by requesting reauthorization when necessary.
+
 ## Data and offline behavior
 
 Completed sessions are written to IndexedDB first. While signed in, pending
