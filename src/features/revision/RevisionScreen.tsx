@@ -12,8 +12,9 @@ import type {
 import { getChapter, getSubject } from "../../syllabus";
 import { CAUSE_OPTIONS, getCauseLabel, type Cause } from "../../lib/causes";
 import CardImage from "../images/CardImage";
-import { cacheDownloadedImageBlob, getImageRecord, getLocalImageBlob } from "../images/imageRepository";
-import { driveImageStore, getDriveConnectionStatus } from "../images/driveImageStore";
+import { getImageRecord, getLocalImageBlob } from "../images/imageRepository";
+import { getDriveConnectionStatus } from "../images/driveImageStore";
+import { downloadAndCacheImageBlob } from "../images/imageDownloadCoordinator";
 import CardPicker from "../cards/CardPicker";
 import FactCardCreator from "../cards/FactCardCreator";
 import MainNavigation from "../navigation/MainNavigation";
@@ -1274,8 +1275,7 @@ export default function RevisionScreen(props: Props) {
     const worker = async () => {
       while (nextIndex < missingRemote.length) {
         const item = missingRemote[nextIndex++];
-        const blob = await driveImageStore.download(item.remoteId, userId);
-        await cacheDownloadedImageBlob(item.id, userId, blob);
+        await downloadAndCacheImageBlob(item.id, item.remoteId, userId);
       }
     };
     await Promise.all(Array.from({ length: Math.min(3, missingRemote.length) }, () => worker()));
@@ -2054,7 +2054,7 @@ export default function RevisionScreen(props: Props) {
                               disabled={isWorking || Boolean(active)}
                               onClick={() => void beginSession(plan, session.id)}
                             >
-                              {session.status === "created" ? "Retry preparation & start" : "Create & prepare session"}
+                              {isWorking ? "Preparing images…" : session.status === "created" ? "Retry preparation & start" : "Create & prepare session"}
                             </button>
                           </article>
                         ))}
