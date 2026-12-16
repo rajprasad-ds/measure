@@ -67,6 +67,8 @@ export default function CardImage({ imageId, alt, onConnectDrive, zoomable = fal
           return;
         }
         const ownerUserId = record.ownerUserId;
+        if (!ownerUserId) throw new Error("This photo is not assigned to a Measure account.");
+        setUrl("");
         const blob = await getLocalImageBlob(imageId, ownerUserId);
         if (cancelled) return;
         if (blob) {
@@ -82,15 +84,16 @@ export default function CardImage({ imageId, alt, onConnectDrive, zoomable = fal
           setLoading(false);
           return;
         }
-        let download = imageDownloadFlights.get(imageId);
+        const downloadKey = `${ownerUserId}:${imageId}`;
+        let download = imageDownloadFlights.get(downloadKey);
         if (!download) {
           download = driveImageStore.download(record.remoteId, ownerUserId)
             .then(async (driveBlob) => {
               await cacheDownloadedImageBlob(imageId, ownerUserId, driveBlob);
               return driveBlob;
             })
-            .finally(() => imageDownloadFlights.delete(imageId));
-          imageDownloadFlights.set(imageId, download);
+            .finally(() => imageDownloadFlights.delete(downloadKey));
+          imageDownloadFlights.set(downloadKey, download);
         }
         const driveBlob = await download;
         if (cancelled) return;
