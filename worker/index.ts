@@ -157,7 +157,6 @@ function redirectWithStatus(returnTo: string, status: string): Response {
 async function startOAuth(request: Request, env: Env, user: AuthenticatedUser): Promise<Response> {
   const origin = request.headers.get("Origin") ?? "";
   if (!allowedOrigins(env).includes(origin)) return json({ error: "This app origin is not allowed to connect Google Drive." }, 403);
-  const existingConnection = await getConnection(env, user.id);
   // Remove expired one-time OAuth state rows opportunistically; the indexed
   // expiry column keeps this cleanup bounded to stale authorizations.
   await dbRequest(env, `google_drive_oauth_states?expires_at=lt.${encodeURIComponent(new Date().toISOString())}`, { method: "DELETE" });
