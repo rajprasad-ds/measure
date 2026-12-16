@@ -307,7 +307,7 @@ async function getAccessToken(env: Env, userId: string): Promise<string> {
         method: "PATCH",
         body: JSON.stringify({ status: "reauthorization_required", updated_at: new Date().toISOString() }),
       });
-      throw new HttpError("Google Drive permission needs to be renewed. Reconnect Drive in Measure.", 409);
+      throw new HttpError("Google Drive authorization needs to be renewed because the required permission is missing. Reconnect Drive in Measure.", 409);
     }
     const refreshToken = await decryptToken(connection, env);
     const response = await fetch(GOOGLE_TOKEN_URL, {
