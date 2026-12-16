@@ -14,6 +14,7 @@ type AuthenticatedUser = { id: string; email?: string };
 type DriveConnection = {
   user_id: string;
   google_email: string | null;
+  google_subject: string | null;
   token_ciphertext: string;
   token_iv: string;
   status: string;
@@ -156,6 +157,10 @@ function redirectWithStatus(returnTo: string, status: string): Response {
 async function startOAuth(request: Request, env: Env, user: AuthenticatedUser): Promise<Response> {
   const origin = request.headers.get("Origin") ?? "";
   if (!allowedOrigins(env).includes(origin)) return json({ error: "This app origin is not allowed to connect Google Drive." }, 403);
+  const existingConnection = await getConnection(env, user.id);
+  // Remove expired one-time OAuth state rows opportunistically; the indexed
+  // expiry column keeps this cleanup bounded to stale authorizations.
+  await dbRequest(env, `google_drive_oauth_states?expires_at=lt.${encodeURIComponent(new Date().toISOString())}`, { method: "DELETE" });
   const state = randomToken();
   const codeVerifier = randomToken(32);
   const codeChallenge = await sha256Base64Url(codeVerifier);
@@ -178,7 +183,11 @@ async function startOAuth(request: Request, env: Env, user: AuthenticatedUser): 
     response_type: "code",
     scope: `openid email ${DRIVE_SCOPE}`,
     access_type: "offline",
-    prompt: "consent select_account",
+    // Ask for consent when establishing or repairing a connection. For an
+    // already-connected account, selecting the Google account is sufficient;
+    // don't force a consent screen on every reconnect.
+    prompt: existingConnection?.status === "connected" ? "select_account" : "consent select_account",
+    include_granted_scopes: "true",
     state,
     code_challenge: codeChallenge,
     code_challenge_method: "S256",
@@ -190,6 +199,7 @@ async function finishOAuth(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const state = url.searchParams.get("state") ?? "";
   const code = url.searchParams.get("code");
+  const oauthError = url.searchParams.get("error");
   const stateHash = await sha256(state);
   const consumed = await dbRequest<Array<{ user_id: string; return_to: string; code_verifier: string; expires_at: string }>>(
     env,
@@ -200,7 +210,7 @@ async function finishOAuth(request: Request, env: Env): Promise<Response> {
   if (!pending || Date.parse(pending.expires_at) < Date.now()) {
     return new Response("This Google Drive authorization link has expired. Return to Measure and connect again.", { status: 400 });
   }
-  if (!code) return redirectWithStatus(pending.return_to, "error");
+  if (oauthError || !code) return redirectWithStatus(pending.return_to, "error");
 
   try {
     const tokenResponse = await fetch(GOOGLE_TOKEN_URL, {
@@ -223,18 +233,25 @@ async function finishOAuth(request: Request, env: Env): Promise<Response> {
     const profileResponse = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", {
       headers: { Authorization: `Bearer ${tokens.access_token}` },
     });
-    const profile = profileResponse.ok ? await profileResponse.json() as { email?: string } : {};
+    if (!profileResponse.ok) throw new Error("Could not verify the Google account that authorized Drive.");
+    const profile = await profileResponse.json() as { id?: string; email?: string };
     const existing = await dbRequest<DriveConnection[]>(
       env,
       `google_drive_connections?user_id=eq.${encodeURIComponent(pending.user_id)}&select=*`,
     );
     const previous = existing[0];
     const googleEmail = profile.email ?? null;
+    const googleSubject = profile.id ?? null;
+    const grantedScopes = (tokens.scope ?? "").split(" ").filter(Boolean);
+    if (!grantedScopes.includes(DRIVE_SCOPE)) {
+      throw new Error("Google Drive permission was not granted. Please reconnect and approve Drive access.");
+    }
     if (
       !tokens.refresh_token &&
-      previous?.google_email &&
-      googleEmail &&
-      previous.google_email.toLowerCase() !== googleEmail.toLowerCase()
+      previous &&
+      ((previous.google_subject && googleSubject && previous.google_subject !== googleSubject) ||
+        (!previous.google_subject && previous.google_email && googleEmail &&
+          previous.google_email.toLowerCase() !== googleEmail.toLowerCase()))
     ) {
       throw new Error("Google did not issue a new refresh token for the selected account. Retry the connection.");
     }
@@ -247,9 +264,10 @@ async function finishOAuth(request: Request, env: Env): Promise<Response> {
       body: JSON.stringify({
         user_id: pending.user_id,
         google_email: googleEmail ?? previous?.google_email ?? null,
+        google_subject: googleSubject ?? previous?.google_subject ?? null,
         ...encrypted,
         status: "connected",
-        scopes: (tokens.scope ?? `${DRIVE_SCOPE}`).split(" "),
+        scopes: grantedScopes,
         connected_at: previous?.connected_at ?? new Date().toISOString(),
         updated_at: new Date().toISOString(),
       }),
