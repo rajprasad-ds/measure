@@ -11,6 +11,13 @@ interface Env {
 }
 
 type AuthenticatedUser = { id: string; email?: string };
+
+class HttpError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = "HttpError";
+  }
+}
 type DriveConnection = {
   user_id: string;
   google_email: string | null;
@@ -138,13 +145,13 @@ async function dbRequest<T>(env: Env, path: string, init: RequestInit = {}): Pro
 
 async function authenticate(request: Request, env: Env): Promise<AuthenticatedUser> {
   const authorization = request.headers.get("Authorization") ?? "";
-  if (!authorization.startsWith("Bearer ")) throw new Error("Sign in to Measure to use Google Drive.");
+  if (!authorization.startsWith("Bearer ")) throw new HttpError("Sign in to Measure to use Google Drive.", 401);
   const response = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, {
     headers: { apikey: env.SUPABASE_ANON_KEY, Authorization: authorization },
   });
-  if (!response.ok) throw new Error("Your Measure sign-in has expired. Sign in again.");
+  if (!response.ok) throw new HttpError("Your Measure sign-in has expired. Sign in again.", 401);
   const user = await response.json() as AuthenticatedUser;
-  if (!user.id) throw new Error("Could not verify the signed-in Measure account.");
+  if (!user.id) throw new HttpError("Could not verify the signed-in Measure account.", 401);
   return user;
 }
 
@@ -293,7 +300,7 @@ async function getAccessToken(env: Env, userId: string): Promise<string> {
 
   const flight = (async () => {
     const connection = await getConnection(env, userId);
-    if (!connection || connection.status !== "connected") throw new Error("Google Drive is not connected. Connect it in Measure to continue.");
+    if (!connection || connection.status !== "connected") throw new HttpError("Google Drive is not connected. Connect it in Measure to continue.", 409);
     const refreshToken = await decryptToken(connection, env);
     const response = await fetch(GOOGLE_TOKEN_URL, {
       method: "POST",
@@ -313,7 +320,7 @@ async function getAccessToken(env: Env, userId: string): Promise<string> {
           body: JSON.stringify({ status: "reauthorization_required", updated_at: new Date().toISOString() }),
         });
         accessTokens.delete(userId);
-        throw new Error("Google Drive authorization needs to be renewed. Reconnect Drive in Measure.");
+        throw new HttpError("Google Drive authorization needs to be renewed. Reconnect Drive in Measure.", 409);
       }
       throw new Error("Google Drive could not refresh its authorization. Please retry.");
     }
@@ -472,7 +479,11 @@ export default {
       headers.forEach((value, key) => merged.set(key, value));
       return new Response(response.body, { status: response.status, headers: merged });
     } catch (error) {
-      return json({ error: error instanceof Error ? error.message : "Google Drive request failed." }, 400, headers);
+      return json(
+        { error: error instanceof Error ? error.message : "Google Drive request failed." },
+        error instanceof HttpError ? error.status : 400,
+        headers,
+      );
     }
   },
 };
