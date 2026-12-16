@@ -36,7 +36,8 @@ export type PlannedRevisionSession = {
   questionIds: string[];
   factIds: string[];
   explanationByCardId: Record<string, string>;
-  status: "planned" | "completed";
+  status: "planned" | "created" | "completed";
+  createdSessionId?: string;
   completedSessionId?: string;
 };
 
