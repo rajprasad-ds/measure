@@ -240,6 +240,7 @@ async function finishOAuth(request: Request, env: Env): Promise<Response> {
     });
     if (!profileResponse.ok) throw new Error("Could not verify the Google account that authorized Drive.");
     const profile = await profileResponse.json() as { id?: string; email?: string };
+    if (!profile.id) throw new Error("Google did not provide a stable account identifier.");
     const existing = await dbRequest<DriveConnection[]>(
       env,
       `google_drive_connections?user_id=eq.${encodeURIComponent(pending.user_id)}&select=*`,
@@ -301,6 +302,13 @@ async function getAccessToken(env: Env, userId: string): Promise<string> {
   const flight = (async () => {
     const connection = await getConnection(env, userId);
     if (!connection || connection.status !== "connected") throw new HttpError("Google Drive is not connected. Connect it in Measure to continue.", 409);
+    if (!connection.scopes?.includes(DRIVE_SCOPE)) {
+      await dbRequest(env, `google_drive_connections?user_id=eq.${encodeURIComponent(userId)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: "reauthorization_required", updated_at: new Date().toISOString() }),
+      });
+      throw new HttpError("Google Drive permission needs to be renewed. Reconnect Drive in Measure.", 409);
+    }
     const refreshToken = await decryptToken(connection, env);
     const response = await fetch(GOOGLE_TOKEN_URL, {
       method: "POST",
@@ -362,7 +370,7 @@ async function authorizedGoogleFetch(
       body: JSON.stringify({ status: "reauthorization_required", updated_at: new Date().toISOString() }),
     });
     accessTokens.delete(userId);
-    throw new Error("Google Drive authorization needs to be renewed. Reconnect Drive in Measure.");
+    throw new HttpError("Google Drive authorization needs to be renewed. Reconnect Drive in Measure.", 409);
   }
   return response;
 }
