@@ -198,6 +198,10 @@ export async function startPlannedRevisionSession(
         throw new Error("That revision plan is unavailable.");
       }
       const planned = getPlannedSession(plan, plannedSessionId);
+      // Keep the validated ID in a local constant so TypeScript can narrow it
+      // to string throughout both snapshot variants.
+      const sessionId = planned.createdSessionId;
+      if (!sessionId) throw new Error("That revision session has not been created yet.");
       const snapshot: ActiveRevisionSnapshot =
         planned.kind === "question_revision"
           ? {
@@ -205,7 +209,7 @@ export async function startPlannedRevisionSession(
               ownerUserId: userId,
               planId,
               plannedSessionId,
-              sessionId: planned.createdSessionId,
+              sessionId,
               phase: "solving",
               endedEarly: false,
               startedAt: now,
@@ -225,7 +229,7 @@ export async function startPlannedRevisionSession(
               ownerUserId: userId,
               planId,
               plannedSessionId,
-              sessionId: planned.createdSessionId,
+              sessionId,
               dateKey: plan.dateKey,
               startedAt: now,
               factIds: planned.factIds,
