@@ -73,7 +73,7 @@ export async function getDriveConnectionStatus(ownerUserId: string): Promise<Dri
   try { return await flight; } finally { statusFlights.delete(ownerUserId); }
 }
 
-export function hasDriveAccessToken(ownerUserId?: string): boolean {
+export function hasDriveConnection(ownerUserId?: string): boolean {
   return Boolean(ownerUserId && connectionByOwner.get(ownerUserId)?.connected);
 }
 
@@ -174,7 +174,7 @@ export async function processUploadQueue(
       onProgress?.({ completed: 0, total: 0, failed: 0, currentImageId: null });
       return;
     }
-    if (store === driveImageStore && !hasDriveAccessToken(ownerUserId)) {
+    if (store === driveImageStore && !hasDriveConnection(ownerUserId)) {
       const status = await getDriveConnectionStatus(ownerUserId);
       if (!status.connected) throw new Error("Google Drive is not connected. Connect it to back up photos.");
     }
