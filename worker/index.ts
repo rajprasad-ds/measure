@@ -186,7 +186,7 @@ async function startOAuth(request: Request, env: Env, user: AuthenticatedUser): 
     // Ask for consent when establishing or repairing a connection. For an
     // already-connected account, selecting the Google account is sufficient;
     // don't force a consent screen on every reconnect.
-    prompt: existingConnection?.status === "connected" ? "select_account" : "consent select_account",
+    prompt: "consent select_account",
     include_granted_scopes: "true",
     state,
     code_challenge: codeChallenge,
@@ -242,7 +242,7 @@ async function finishOAuth(request: Request, env: Env): Promise<Response> {
     const previous = existing[0];
     const googleEmail = profile.email ?? null;
     const googleSubject = profile.id ?? null;
-    const grantedScopes = (tokens.scope ?? "").split(" ").filter(Boolean);
+    const grantedScopes = (tokens.scope ?? `${DRIVE_SCOPE} openid email`).split(" ").filter(Boolean);
     if (!grantedScopes.includes(DRIVE_SCOPE)) {
       throw new Error("Google Drive permission was not granted. Please reconnect and approve Drive access.");
     }
