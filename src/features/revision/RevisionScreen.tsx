@@ -1210,13 +1210,31 @@ export default function RevisionScreen(props: Props) {
     const questionCards = planned.questionIds
       .map((id) => questions.find((card) => card.id === id))
       .filter((card): card is QuestionCard => Boolean(card));
-    const factCardsForSession = planned.factIds
+    const plannedFactCards = planned.factIds
       .map((id) => facts.find((card) => card.id === id))
       .filter((card): card is FactCard => Boolean(card));
-    if (questionCards.length !== planned.questionIds.length || factCardsForSession.length !== planned.factIds.length) {
+    const linkedFactIds = Array.from(new Set(
+      links
+        .filter((link) => planned.questionIds.includes(link.questionId) && !link.deletedAt)
+        .map((link) => link.factId),
+    ));
+    const linkedFactCards = linkedFactIds
+      .map((id) => facts.find((card) => card.id === id))
+      .filter((card): card is FactCard => Boolean(card));
+    const factCardsForSession = Array.from(new Map(
+      [...plannedFactCards, ...linkedFactCards].map((card) => [card.id, card]),
+    ).values());
+
+    if (
+      questionCards.length !== planned.questionIds.length ||
+      plannedFactCards.length !== planned.factIds.length ||
+      linkedFactCards.length !== linkedFactIds.length
+    ) {
       throw new Error("Some cards in this planned revision session are not available on this device. Sync your cards before starting.");
     }
 
+    // Include every image that can appear during solving or its feedback:
+    // prompts, solutions, smarter approaches, queued facts, and linked facts.
     const imageIds = Array.from(new Set([
       ...questionCards.flatMap((card) => [
         card.promptImageId,
@@ -1227,20 +1245,23 @@ export default function RevisionScreen(props: Props) {
       ...factCardsForSession.flatMap((card) => [card.promptImageId, card.contentImageId]),
     ].filter((id): id is string => Boolean(id))));
 
-    const missingRemote: Array<{ id: string; remoteId: string }> = [];
-    for (const id of imageIds) {
+    const imageStates = await Promise.all(imageIds.map(async (id) => {
       const record = await getImageRecord(id);
       if (!record || record.ownerUserId !== userId) {
         throw new Error("A required revision image is missing or belongs to another Measure account.");
       }
-      if (await getLocalImageBlob(id, userId)) continue;
+      const localBlob = await getLocalImageBlob(id, userId);
+      if (localBlob) return { id, ready: true as const };
       if (!record.remoteId) {
         throw new Error("A required revision image has no local copy or Google Drive backup. The session has not started.");
       }
-      missingRemote.push({ id, remoteId: record.remoteId });
-    }
+      return { id, ready: false as const, remoteId: record.remoteId };
+    }));
+    const missingRemote = imageStates.filter(
+      (item): item is { id: string; ready: false; remoteId: string } => !item.ready,
+    );
 
-    if (missingRemote.length === 0) return;
+    if (missingRemote.length === 0) return true;
     const status = await getDriveConnectionStatus(userId);
     if (!status.connected) {
       setError("This revision session has images that need Google Drive. Connect Drive first; your planned session is saved.");
