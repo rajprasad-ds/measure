@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
 import { createPortal } from "react-dom";
-import { cacheDownloadedImageBlob, getImageRecord, getLocalImageBlob } from "./imageRepository";
-import { driveImageStore } from "./driveImageStore";
+import { getImageRecord, getLocalImageBlob } from "./imageRepository";
+import { downloadAndCacheImageBlob } from "./imageDownloadCoordinator";
 
 type Props = {
   imageId?: string;
@@ -13,7 +13,6 @@ type Props = {
 type Point = { x: number; y: number };
 type ViewerTransform = { scale: number; x: number; y: number };
 
-const imageDownloadFlights = new Map<string, Promise<Blob>>();
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const distance = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y);
 const midpoint = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
@@ -84,18 +83,7 @@ export default function CardImage({ imageId, alt, onConnectDrive, zoomable = fal
           setLoading(false);
           return;
         }
-        const downloadKey = `${ownerUserId}:${imageId}`;
-        let download = imageDownloadFlights.get(downloadKey);
-        if (!download) {
-          download = driveImageStore.download(record.remoteId, ownerUserId)
-            .then(async (driveBlob) => {
-              await cacheDownloadedImageBlob(imageId, ownerUserId, driveBlob);
-              return driveBlob;
-            })
-            .finally(() => imageDownloadFlights.delete(downloadKey));
-          imageDownloadFlights.set(downloadKey, download);
-        }
-        const driveBlob = await download;
+        const driveBlob = await downloadAndCacheImageBlob(imageId, record.remoteId, ownerUserId);
         if (cancelled) return;
         objectUrl = URL.createObjectURL(driveBlob);
         setUrl(objectUrl);
