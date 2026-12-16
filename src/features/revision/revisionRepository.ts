@@ -225,7 +225,7 @@ export async function startPlannedRevisionSession(
               ownerUserId: userId,
               planId,
               plannedSessionId,
-              sessionId: crypto.randomUUID(),
+              sessionId: planned.createdSessionId,
               dateKey: plan.dateKey,
               startedAt: now,
               factIds: planned.factIds,
