@@ -281,6 +281,10 @@ async function finishOAuth(request: Request, env: Env): Promise<Response> {
     accessTokens.delete(pending.user_id);
     return redirectWithStatus(pending.return_to, "success");
   } catch (error) {
+    console.error(
+      "[Google Drive OAuth callback failed]",
+      error instanceof Error ? error.message : String(error)
+    );
     return redirectWithStatus(pending.return_to, "error");
   }
 }
