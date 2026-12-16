@@ -71,7 +71,7 @@ import { SMARTER_APPROACH_THRESHOLD_MS } from "./features/practice/feedbackFlow"
 import {
   formatStopwatch,
 } from "./features/practice/TimerDisplay";
-import { clearDriveAuthorization, driveImageStore, hasDriveAccessToken, prepareDriveConnection, processUploadQueue, retryFailedUploads } from "./features/images/driveImageStore";
+import { clearDriveAuthorization, driveImageStore, getDriveConnectionStatus, hasDriveConnection, prepareDriveConnection, processUploadQueue, retryFailedUploads } from "./features/images/driveImageStore";
 import { queueImagesForUpload } from "./features/images/imageRepository";
 import { validateAttempt } from "./lib/causes";
 import type { Cause, SlipSubtype } from "./lib/causes";
@@ -630,11 +630,8 @@ function App() {
           if (callbackStatus === "error") {
             setDriveConnectionStatus("error");
             setDriveConnectionError("Google Drive authorization was not completed. Please try again.");
-          } else if (callbackStatus === "success" && status.connected) {
-            await retryFailedUploads(authUser.id);
           }
         }
-        if (status.connected) void performSync(authUser);
       })
       .catch((error: unknown) => {
         if (!cancelled) {
@@ -873,6 +870,10 @@ function App() {
       // missing/expired Drive token can never block session backup.
       setSyncPhase("sessions");
       await syncAccountSessions(user, handleSessionSyncProgress, handleFactCardSyncProgress);
+      // Resolve persistent backend authorization here rather than relying on
+      // a browser-memory token or a race with the connection-status effect.
+      const driveStatus = await getDriveConnectionStatus(user.id);
+      setDriveConnectionStatus(driveStatus.connected ? "connected" : driveStatus.status === "reauthorization_required" ? "error" : "idle");
 
       // Older fact cards may already contain image IDs whose image records were
       // left in the initial "local" state. Enqueue those existing attachments
@@ -889,7 +890,7 @@ function App() {
 
       // Upload photos only when the user has explicitly connected Drive in
       // this browser session. A Drive failure is isolated from metadata sync.
-      if (hasDriveAccessToken(user.id)) {
+      if (driveStatus.connected) {
         setSyncPhase("photos");
         setPhotoUploadProgress({ completed: 0, total: 0, failed: 0, currentImageId: null });
         setDriveConnectionError(null);
@@ -900,7 +901,7 @@ function App() {
               setDriveConnectionError("Some photos could not be uploaded yet. They remain on this device and can be retried.");
             }
           });
-          if (hasDriveAccessToken(user.id)) {
+          if (driveStatus.connected) {
             setDriveConnectionStatus("connected");
           } else {
             setDriveConnectionStatus("error");
@@ -917,9 +918,11 @@ function App() {
         // Supabase failure is reported as a cloud-sync failure, not a Drive one.
         setSyncPhase("finalizing");
         await syncAccountSessions(user, handleSessionSyncProgress, handleFactCardSyncProgress);
-      } else if (driveConnectionStatus === "connected") {
-        setDriveConnectionStatus("idle");
-        setDriveConnectionError(null);
+      } else {
+        setDriveConnectionStatus(driveStatus.status === "reauthorization_required" ? "error" : "idle");
+        setDriveConnectionError(driveStatus.status === "reauthorization_required"
+          ? "Google Drive authorization needs to be renewed. Reconnect Drive to continue photo backup."
+          : null);
       }
 
       const localRecords = await database.sessions.toArray();
@@ -2904,7 +2907,7 @@ function App() {
         syncStatus={syncStatus}
         syncError={syncError}
         onRetrySync={() => { if (!authUser) return; void (async () => { const pending = await database.localImages.where("ownerUserId").equals(authUser.id)
-            .filter((image) => ["pending", "uploading", "failed"].includes(image.status)).count(); if (pending > 0 && !hasDriveAccessToken(authUser.id)) { await connectGoogleDrive(); return; } await performSync(authUser, true); })().catch((error: unknown) => { setSyncStatus("error"); setSyncError(error instanceof Error ? error.message : "Could not retry sync."); }); }}
+            .filter((image) => ["pending", "uploading", "failed"].includes(image.status)).count(); if (pending > 0 && !hasDriveConnection(authUser.id)) { await connectGoogleDrive(); return; } await performSync(authUser, true); })().catch((error: unknown) => { setSyncStatus("error"); setSyncError(error instanceof Error ? error.message : "Could not retry sync."); }); }}
         onNewSession={() => void startNewSession()}
       />
     );
