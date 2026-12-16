@@ -985,7 +985,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   overflow-wrap: anywhere;
 }
 .revision-fact-tile-heading.is-medium strong { font-size: 12px; line-height: 1.28; }
-.revision-fact-tile-heading.is-long strong { font-size: 10.5px; line-height: 1.25; }
+.revision-fact-tile-heading.is-long strong { font-size: 11px; line-height: 1.28; }
 .revision-fact-tile-heading > span {
   flex: 0 0 auto;
   color: var(--measure-lime);
