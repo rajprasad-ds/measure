@@ -24,6 +24,7 @@ import {
 } from "./priority";
 import {
   createRevisionPlan,
+  createPlannedRevisionSession,
   discardActiveRevision,
   loadActiveRevision,
   pauseFactRevision,
@@ -1106,7 +1107,7 @@ export default function RevisionScreen(props: Props) {
   const pendingPlans = plans
     .map((plan) => ({
       ...plan,
-      sessions: plan.sessions.filter((session) => session.status === "planned"),
+      sessions: plan.sessions.filter((session) => session.status !== "completed"),
     }))
     .filter((plan) => plan.sessions.length > 0);
   const completedPlans = plans
@@ -1289,11 +1290,18 @@ export default function RevisionScreen(props: Props) {
     setIsWorking(true);
     setError(null);
     try {
-      const ready = await preparePlannedSessionImages(plan, sessionId);
+      // Persist the session identity before touching Drive. If authorization or
+      // a download fails, the created session remains available for retry.
+      const createdPlan = await createPlannedRevisionSession(userId, plan.id, sessionId);
+      setPlans((current) => current.map((item) => item.id === createdPlan.id ? createdPlan : item));
+      const createdSession = createdPlan.sessions.find((item) => item.id === sessionId);
+      if (!createdSession?.createdSessionId) throw new Error("Could not create the revision session.");
+
+      const ready = await preparePlannedSessionImages(createdPlan, sessionId);
       if (ready === false) return;
       const snapshot = await startPlannedRevisionSession(
         userId,
-        plan.id,
+        createdPlan.id,
         sessionId,
         Date.now(),
       );
@@ -2046,7 +2054,7 @@ export default function RevisionScreen(props: Props) {
                               disabled={isWorking || Boolean(active)}
                               onClick={() => void beginSession(plan, session.id)}
                             >
-                              Start session
+                              {session.status === "created" ? "Retry preparation & start" : "Create & prepare session"}
                             </button>
                           </article>
                         ))}
