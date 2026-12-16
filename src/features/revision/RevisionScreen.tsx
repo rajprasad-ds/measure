@@ -1205,7 +1205,7 @@ export default function RevisionScreen(props: Props) {
   }
 
   async function preparePlannedSessionImages(plan: RevisionPlanRecord, sessionId: string) {
-    const planned = plan.sessions.find((item) => item.id === sessionId && item.status === "planned");
+    const planned = plan.sessions.find((item) => item.id === sessionId && item.status !== "completed");
     if (!planned) throw new Error("That planned revision session is no longer available.");
 
     const questionCards = planned.questionIds
