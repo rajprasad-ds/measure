@@ -888,8 +888,8 @@ function App() {
       );
       await queueImagesForUpload(user.id, locallySavedFactImageIds);
 
-      // Upload photos only when the user has explicitly connected Drive in
-      // this browser session. A Drive failure is isolated from metadata sync.
+      // Upload photos only when the backend confirms a persistent Drive
+      // connection. A Drive failure is isolated from metadata sync.
       if (driveStatus.connected) {
         setSyncPhase("photos");
         setPhotoUploadProgress({ completed: 0, total: 0, failed: 0, currentImageId: null });
@@ -901,7 +901,7 @@ function App() {
               setDriveConnectionError("Some photos could not be uploaded yet. They remain on this device and can be retried.");
             }
           });
-          if (driveStatus.connected) {
+          if (hasDriveConnection(user.id)) {
             setDriveConnectionStatus("connected");
           } else {
             setDriveConnectionStatus("error");
