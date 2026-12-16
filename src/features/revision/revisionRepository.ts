@@ -139,12 +139,35 @@ export async function createRevisionPlan(options: PlanOptions): Promise<Revision
   return plan;
 }
 
+export async function createPlannedRevisionSession(
+  userId: string,
+  planId: string,
+  plannedSessionId: string,
+): Promise<RevisionPlanRecord> {
+  requireUserId(userId);
+  return database.transaction("rw", database.revisionPlans, async () => {
+    const plan = await database.revisionPlans.get(planId);
+    if (!plan || plan.ownerUserId !== userId) throw new Error("That revision plan is unavailable.");
+    const planned = plan.sessions.find((session) => session.id === plannedSessionId);
+    if (!planned || planned.status === "completed") throw new Error("That revision session is no longer available.");
+    if (planned.status === "created" && planned.createdSessionId) return plan;
+    const updated: RevisionPlanRecord = {
+      ...plan,
+      sessions: plan.sessions.map((session) => session.id === plannedSessionId
+        ? { ...session, status: "created", createdSessionId: crypto.randomUUID() }
+        : session),
+    };
+    await database.revisionPlans.put(updated);
+    return updated;
+  });
+}
+
 function getPlannedSession(
   plan: RevisionPlanRecord,
   plannedSessionId: string,
 ): PlannedRevisionSession {
   const planned = plan.sessions.find((session) => session.id === plannedSessionId);
-  if (!planned || planned.status !== "planned") {
+  if (!planned || planned.status !== "created" || !planned.createdSessionId) {
     throw new Error("That revision session is no longer available.");
   }
   return planned;
@@ -182,7 +205,7 @@ export async function startPlannedRevisionSession(
               ownerUserId: userId,
               planId,
               plannedSessionId,
-              sessionId: crypto.randomUUID(),
+              sessionId: planned.createdSessionId,
               phase: "solving",
               endedEarly: false,
               startedAt: now,
