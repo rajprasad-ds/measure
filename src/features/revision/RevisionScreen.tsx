@@ -88,6 +88,18 @@ function getCardText(card: QuestionCard | FactCard | undefined): string {
   return card?.promptText || "This card has no text prompt.";
 }
 
+/** Return a CSS modifier class (`""`, `" is-medium"`, or `" is-long"`) for adaptive prompt sizing. */
+function getPromptLengthClass(
+  text: string | undefined | null,
+  mediumThreshold: number,
+  longThreshold: number,
+): string {
+  const length = text?.trim().length ?? 0;
+  if (length > longThreshold) return " is-long";
+  if (length > mediumThreshold) return " is-medium";
+  return "";
+}
+
 function formatQueueDate(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
@@ -213,7 +225,9 @@ function QuestionQueueCard({
           <span>{index === 0 ? "Review first" : `Next · ${index + 1}`}</span>
           <span>{card.difficulty ?? "Difficulty not set"}</span>
         </span>
-        <strong>{card.promptText || "Photo-based question"}</strong>
+        <strong className={getPromptLengthClass(card.promptText, 75, 130).trim() || undefined}>
+          {card.promptText || "Photo-based question"}
+        </strong>
         <span className="revision-queue-question-location">{getCardLocation(card)}</span>
         <span className="revision-queue-question-topics">
           {topics.slice(0, 2).join(" · ") || "No topics tagged"}
@@ -263,7 +277,7 @@ function FactQueueCard({
           fallback={card.kind}
         />
         <span className="revision-fact-tile-content">
-          <span className={`revision-fact-tile-heading${(card.promptText?.length ?? 0) > 100 ? " is-long" : (card.promptText?.length ?? 0) > 55 ? " is-medium" : ""}`}>
+          <span className={`revision-fact-tile-heading${getPromptLengthClass(card.promptText, 50, 100)}`}>
             <strong>{card.promptText || "Photo recall prompt"}</strong>
             <span>{card.kind}</span>
           </span>
@@ -659,7 +673,7 @@ function ExpandedRevisionCard({
                     zoomable
                   />
                 ) : (
-                  <div className="revision-detail-slide-copy">
+                  <div className={`revision-detail-slide-copy${getPromptLengthClass(slide.text || slide.fallback, 60, 120)}`}>
                     <p>{slide.text || slide.fallback}</p>
                   </div>
                 )}
@@ -688,7 +702,17 @@ function ExpandedRevisionCard({
           exit={{ opacity: 0, y: 8 }}
           transition={{ duration: 0.24, delay: 0.12 }}
         >
-          <h2 id="revision-detail-title">{heading}</h2>
+          {heading.trim().length > 110 && (
+            <p className="revision-detail-prompt-eyebrow">
+              {question ? "Question prompt" : "Fact prompt"}
+            </p>
+          )}
+          <h2
+            id="revision-detail-title"
+            className={getPromptLengthClass(heading, 45, 110).trim() || undefined}
+          >
+            {heading}
+          </h2>
           <p className="revision-detail-location">{getCardLocation(card)}</p>
           <div className="revision-detail-topics">
             {topics.length > 0

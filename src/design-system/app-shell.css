@@ -886,12 +886,26 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .revision-fact-tile.is-selected .revision-fact-tile-image { visibility: hidden; }
 .revision-queue-question-copy { display: grid; min-width: 0; gap: 2px; }
 .revision-queue-question-copy > strong {
-  display: block;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   color: #f2f2f2;
+  font-family: var(--measure-font-reading);
   font-size: 14px;
-  font-weight: 800;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
+  font-weight: 650;
+  line-height: 1.32;
+  overflow-wrap: break-word;
+}
+.revision-queue-question-copy > strong.is-medium {
+  font-size: 13px;
+  line-height: 1.3;
+  -webkit-line-clamp: 3;
+}
+.revision-queue-question-copy > strong.is-long {
+  font-size: 12.5px;
+  line-height: 1.3;
+  -webkit-line-clamp: 3;
 }
 .revision-queue-question-location,
 .revision-queue-question-topics {
@@ -975,17 +989,21 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 .revision-fact-tile-heading { display: flex; justify-content: space-between; gap: 6px; }
 .revision-fact-tile-heading strong {
-  display: block;
+  display: -webkit-box;
   min-width: 0;
   flex: 1;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
   color: #f2f2f2;
+  font-family: var(--measure-font-reading);
   font-size: 13px;
-  font-weight: 650;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
+  font-weight: 600;
+  line-height: 1.32;
+  overflow-wrap: break-word;
 }
-.revision-fact-tile-heading.is-medium strong { font-size: 12px; line-height: 1.28; }
-.revision-fact-tile-heading.is-long strong { font-size: 11px; line-height: 1.28; }
+.revision-fact-tile-heading.is-medium strong { font-size: 12px; line-height: 1.3; }
+.revision-fact-tile-heading.is-long strong { font-size: 11.5px; line-height: 1.3; }
 .revision-fact-tile-heading > span {
   flex: 0 0 auto;
   color: var(--measure-lime);
@@ -1036,7 +1054,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   overflow: hidden;
   background: #000;
   color: var(--measure-text);
-  font-family: Inter, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--measure-font-reading);
 }
 .revision-detail-scroll {
   position: absolute;
@@ -1285,10 +1303,25 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 .revision-detail-slide-copy p {
   margin: 0;
-  font-size: clamp(16px, 4vw, 23px);
-  font-weight: 700;
-  line-height: 1.4;
+  font-family: var(--measure-font-reading);
+  font-size: clamp(15px, 3.8vw, 18px);
+  font-weight: 600;
+  line-height: 1.42;
+  overflow-wrap: break-word;
   white-space: pre-wrap;
+}
+.revision-detail-slide-copy.is-medium p {
+  font-size: 15px;
+  line-height: 1.45;
+}
+.revision-detail-slide-copy.is-long {
+  place-items: start;
+  text-align: left;
+}
+.revision-detail-slide-copy.is-long p {
+  font-size: 14.5px;
+  font-weight: 500;
+  line-height: 1.5;
 }
 .revision-detail-pagination {
   position: absolute;
@@ -1378,15 +1411,38 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   gap: 14px;
   padding: 24px 24px max(28px, env(safe-area-inset-bottom));
 }
+.revision-detail-prompt-eyebrow {
+  margin: 0 0 -8px;
+  color: #9b9b9b;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
 .revision-detail-content h2 {
   margin: 0;
   color: #fff;
-  font-size: clamp(25px, 6.4vw, 29px);
+  font-family: var(--measure-font-reading);
+  font-size: clamp(20px, 5vw, 23px);
   font-stretch: normal;
-  font-weight: 600;
+  font-weight: 650;
   letter-spacing: -.015em;
-  line-height: 1.2;
-  overflow-wrap: anywhere;
+  line-height: 1.25;
+  overflow-wrap: break-word;
+  text-wrap: pretty;
+}
+.revision-detail-content h2.is-medium {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -.01em;
+}
+.revision-detail-content h2.is-long {
+  color: #f2f2f2;
+  font-size: 15.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: 0;
 }
 .revision-detail-location { margin: -7px 0 0; color: #c4c4c4; font-size: 13px; }
 .revision-detail-topics { display: flex; flex-wrap: wrap; gap: 6px; }
