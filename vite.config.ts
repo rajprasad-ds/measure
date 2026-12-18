@@ -16,6 +16,10 @@ export default defineConfig({
     VitePWA({
       registerType: "autoUpdate",
       includeAssets: ["pwa.svg"],
+      workbox: {
+        // Let API navigations (such as Google Drive OAuth callbacks) reach the Worker.
+        navigateFallbackDenylist: [/^\/api\//]
+      },
       manifest: {
         name: "JEE Practice",
         short_name: "JEE Practice",
