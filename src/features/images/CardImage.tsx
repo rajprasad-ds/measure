@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
 import { createPortal } from "react-dom";
 import { getImageRecord, getLocalImageBlob } from "./imageRepository";
-import { driveImageStore } from "./driveImageStore";
+import { downloadAndCacheImageBlob } from "./imageDownloadCoordinator";
 
 type Props = {
   imageId?: string;
@@ -46,7 +46,6 @@ export default function CardImage({ imageId, alt, onConnectDrive, zoomable = fal
   useEffect(() => {
     let cancelled = false;
     let objectUrl = "";
-    let downloading = false;
 
     async function load() {
       setNaturalSize(null);
@@ -58,7 +57,18 @@ export default function CardImage({ imageId, alt, onConnectDrive, zoomable = fal
       }
       setLoading(true);
       try {
-        const blob = await getLocalImageBlob(imageId);
+        const record = await getImageRecord(imageId);
+        if (cancelled) return;
+        if (!record) {
+          setUrl("");
+          setLoadError("Photo metadata is unavailable on this device.");
+          setLoading(false);
+          return;
+        }
+        const ownerUserId = record.ownerUserId;
+        if (!ownerUserId) throw new Error("This photo is not assigned to a Measure account.");
+        setUrl("");
+        const blob = await getLocalImageBlob(imageId, ownerUserId);
         if (cancelled) return;
         if (blob) {
           objectUrl = URL.createObjectURL(blob);
@@ -67,16 +77,13 @@ export default function CardImage({ imageId, alt, onConnectDrive, zoomable = fal
           setLoading(false);
           return;
         }
-        const record = await getImageRecord(imageId);
-        if (cancelled) return;
-        if (!record?.remoteId) {
+        if (!record.remoteId || !ownerUserId) {
           setUrl("");
           setLoadError("Photo isn’t downloaded on this device yet.");
           setLoading(false);
           return;
         }
-        downloading = true;
-        const driveBlob = await driveImageStore.download(record.remoteId);
+        const driveBlob = await downloadAndCacheImageBlob(imageId, record.remoteId, ownerUserId);
         if (cancelled) return;
         objectUrl = URL.createObjectURL(driveBlob);
         setUrl(objectUrl);
@@ -86,8 +93,6 @@ export default function CardImage({ imageId, alt, onConnectDrive, zoomable = fal
         if (cancelled) return;
         setLoadError(error instanceof Error ? error.message : "Could not load this photo.");
         setLoading(false);
-      } finally {
-        if (!downloading) setLoading(false);
       }
     }
     void load();
@@ -108,8 +113,9 @@ export default function CardImage({ imageId, alt, onConnectDrive, zoomable = fal
   }, [isZoomOpen]);
 
   const needsDriveConnection = Boolean(
-    loadError?.includes("Google Drive needs to be connected") ||
-    loadError?.includes("authorization expired or was revoked"),
+    loadError?.includes("Google Drive is not connected") ||
+    loadError?.includes("authorization needs to be renewed") ||
+    loadError?.includes("Reconnect Drive"),
   );
 
   async function connectDrive() {

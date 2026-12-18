@@ -326,12 +326,13 @@ Implementations: `DriveImageStore` (build now) and `SupabaseImageStore` (optiona
 
 ### Google Drive provider
 
-- Use **Google Identity Services** (token model, browser-only). Scope: `https://www.googleapis.com/auth/drive.file` only.
-- Client ID from `VITE_GOOGLE_CLIENT_ID`. **Never** use or store a client secret in the frontend.
-- On first upload, create a folder named "JEE Practice" and remember its id in Dexie (and in the user's Supabase profile row, so the second device reuses it).
-- Upload with the Drive v3 multipart endpoint. Display with an authenticated `files/{id}?alt=media` fetch into a blob URL.
-- Access tokens last about an hour. Request a fresh one silently when needed. Handle "popup blocked" and "consent needed" with a clear in-app message and a "Reconnect Google Drive" button.
-- **Owner prerequisite (document in the README, the agent cannot do this):** create a Google Cloud project, enable the Drive API, configure the OAuth consent screen, create an OAuth Web client ID with authorized JavaScript origins (production hostname and `http://localhost:5173`), and **publish the consent screen to production** (apps left in "Testing" have authorizations that expire after seven days). The `drive.file` scope is the non-restricted one, so no heavy verification should be needed. The owner will confirm current steps in the Google Cloud console.
+- Use a **Cloudflare Worker-managed Google OAuth authorization-code flow** with `access_type=offline`. Scope: `https://www.googleapis.com/auth/drive.file` (plus OpenID/email identity scopes for account display).
+- The Worker validates and atomically consumes single-use OAuth state, uses PKCE (S256) for the authorization-code exchange, encrypts the refresh token with AES-256-GCM, and stores it in the private Supabase `google_drive_connections` table. Bind encryption additional data to the Measure user ID.
+- Keep the Google client secret, Supabase service-role key, and token-encryption key in Cloudflare Worker secrets. Never expose Google access or refresh tokens to the browser.
+- All Drive API calls (upload, download, delete) go through authenticated Worker endpoints. The Worker refreshes expired access tokens and marks revoked connections as requiring reauthorization.
+- The Worker creates a folder named "JEE Practice". Successful remote downloads are cached in owner-validated IndexedDB records.
+- A planned revision session may be created before image preparation. Do not create the active timed revision snapshot until every image required by its planned cards has been downloaded and cached locally.
+- **Owner prerequisite (document in the README, the agent cannot do this):** create a Google Cloud project, enable the Drive API, configure the OAuth consent screen, create an OAuth Web client ID with authorized redirect URIs for the Worker callback (production Worker URL and `http://localhost:8787/api/drive/oauth/callback` locally), and **publish the consent screen to production** (apps left in "Testing" have authorizations that expire after seven days). The `drive.file` scope is the non-restricted one, so no heavy verification should be needed. The owner will confirm current steps in the Google Cloud console.
 
 **Acceptance criteria**
 - With the network off, a photo can be attached, the card saves, and the badge shows pending. After reconnecting, it uploads without any action and the badge clears.

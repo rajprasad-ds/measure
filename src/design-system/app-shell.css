@@ -980,10 +980,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   flex: 1;
   color: #f2f2f2;
   font-size: 13px;
-  font-weight: 800;
-  line-height: 1.35;
+  font-weight: 650;
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
+.revision-fact-tile-heading.is-medium strong { font-size: 12px; line-height: 1.28; }
+.revision-fact-tile-heading.is-long strong { font-size: 11px; line-height: 1.28; }
 .revision-fact-tile-heading > span {
   flex: 0 0 auto;
   color: var(--measure-lime);
@@ -1034,7 +1036,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   overflow: hidden;
   background: #000;
   color: var(--measure-text);
-  font-family: Archivo, Inter, ui-sans-serif, system-ui, sans-serif;
+  font-family: Inter, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
 }
 .revision-detail-scroll {
   position: absolute;
@@ -1379,11 +1381,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .revision-detail-content h2 {
   margin: 0;
   color: #fff;
-  font-size: 34px;
-  font-stretch: 72%;
-  font-weight: 900;
-  letter-spacing: -.02em;
-  line-height: 1;
+  font-size: clamp(25px, 6.4vw, 29px);
+  font-stretch: normal;
+  font-weight: 600;
+  letter-spacing: -.015em;
+  line-height: 1.2;
   overflow-wrap: anywhere;
 }
 .revision-detail-location { margin: -7px 0 0; color: #c4c4c4; font-size: 13px; }
