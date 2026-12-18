@@ -1,3 +1,4 @@
+import { supabase } from "../../supabase";
 import {
   getLocalImageBlob,
   getPendingImages,
@@ -7,263 +8,135 @@ import {
   resetImageUpload,
 } from "./imageRepository";
 
-const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
-const FOLDER_NAME = "JEE Practice";
-const GSI_CLIENT_SCRIPT = "https://accounts.google.com/gsi/client";
+const API_BASE = "/api/drive";
+const BACKOFF_MS = [5_000, 30_000, 2 * 60_000, 10 * 60_000];
+const MAX_ATTEMPTS = 8;
 
 export interface ImageStore {
   upload(blob: Blob, meta: { id: string; mime: string; ownerUserId: string }): Promise<{ remoteId: string }>;
-  download(remoteId: string): Promise<Blob>;
-  remove(remoteId: string): Promise<void>;
+  download(remoteId: string, ownerUserId: string): Promise<Blob>;
+  remove(remoteId: string, ownerUserId: string): Promise<void>;
   reconnect(ownerUserId: string): Promise<void>;
 }
 
-let gsiLoadPromise: Promise<void> | null = null;
-let accessToken: string | null = null;
-let accessTokenExpiresAt = 0;
-let tokenPromise: Promise<string> | null = null;
-let tokenPromiseOwnerUserId: string | null = null;
-let authorizedOwnerUserId: string | null = null;
-let authorizationGeneration = 0;
+type DriveStatus = { connected: boolean; status: "connected" | "disconnected" | "reauthorization_required"; googleEmail: string | null };
+const connectionByOwner = new Map<string, DriveStatus>();
+const statusFlights = new Map<string, Promise<DriveStatus>>();
+const runningOwners = new Set<string>();
+const lastAttemptAtById = new Map<string, number>();
 
-const TOKEN_EXPIRY_SAFETY_WINDOW_MS = 60_000;
-
-export function clearDriveAuthorization() {
-  authorizationGeneration += 1;
-  accessToken = null;
-  accessTokenExpiresAt = 0;
-  tokenPromise = null;
-  tokenPromiseOwnerUserId = null;
-  authorizedOwnerUserId = null;
-}
-
-function handleUnauthorizedResponse(response: Response, operation: string) {
-  if (response.status === 401 || response.status === 403) {
-    clearDriveAuthorization();
-    throw new Error(
-      `Google Drive authorization expired or was revoked during ${operation}. Reconnect Google Drive to continue. Your local data is safe.`,
-    );
+async function getMeasureSession(ownerUserId: string) {
+  if (!supabase) throw new Error("Sign in to Measure before using Google Drive.");
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw error;
+  const session = data.session;
+  if (!session?.access_token || !session.user?.id) {
+    throw new Error("Your Measure sign-in has expired. Sign in again.");
   }
-}
-
-function loadGSI(): Promise<void> {
-  if (typeof window === "undefined") return Promise.reject(new Error("No browser window."));
-  if ((window as any).google?.accounts?.oauth2) return Promise.resolve();
-  if (gsiLoadPromise) return gsiLoadPromise;
-  gsiLoadPromise = new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = GSI_CLIENT_SCRIPT;
-    script.async = true;
-    script.onload = () => {
-      resolve();
-    };
-    script.onerror = () => reject(new Error("Could not load Google Identity Services."));
-    document.head.appendChild(script);
-  });
-  return gsiLoadPromise;
-}
-
-function getClientId(): string {
-  const id = import.meta.env.VITE_GOOGLE_CLIENT_ID;
-  if (!id) {
-    throw new Error(
-      "Google Drive is not configured. Add VITE_GOOGLE_CLIENT_ID to .env.local.",
-    );
+  if (session.user.id !== ownerUserId) {
+    throw new Error("This photo belongs to a different Measure account.");
   }
-  return id;
+  return session;
 }
 
-function requestAccessToken(forceConsent: boolean, ownerUserId: string): Promise<string> {
-  const gsi = (window as any).google?.accounts?.oauth2;
-  if (!gsi) return Promise.reject(new Error("Google Identity Services is not ready. Please try again."));
-  const clientId = getClientId();
-  const requestGeneration = authorizationGeneration;
-  tokenPromiseOwnerUserId = ownerUserId;
-  tokenPromise = new Promise((resolve, reject) => {
-    const client = gsi.initTokenClient({
-      client_id: clientId,
-      scope: DRIVE_SCOPE,
-      prompt: forceConsent ? "select_account consent" : "",
-      callback: (resp: any) => {
-        if (requestGeneration !== authorizationGeneration) {
-          reject(new Error("Google Drive authorization was cleared because the signed-in account changed. Reconnect Drive to continue."));
-          return;
-        }
-        tokenPromise = null;
-        tokenPromiseOwnerUserId = null;
-        if (resp.error) {
-          reject(new Error(resp.error_description || resp.error || "Google Drive access was cancelled."));
-        } else if (!resp.access_token) {
-          clearDriveAuthorization();
-          reject(new Error("Google did not return a Drive access token. Please reconnect."));
-        } else {
-          const token = resp.access_token as string;
-          accessToken = token;
-          authorizedOwnerUserId = ownerUserId;
-          accessTokenExpiresAt = Date.now() + Math.max(0, Number(resp.expires_in ?? 0)) * 1_000;
-          resolve(token);
-        }
-      },
-    });
-    // Request directly from the click handler so the browser permits the popup.
-    client.requestAccessToken({ prompt: forceConsent ? "select_account consent" : "" });
-  });
-  return tokenPromise;
-}
-
-async function ensureAccessToken(ownerUserId?: string): Promise<string> {
-  if (
-    accessToken &&
-    accessTokenExpiresAt - Date.now() > TOKEN_EXPIRY_SAFETY_WINDOW_MS
-  ) {
-    if (ownerUserId && authorizedOwnerUserId !== ownerUserId) {
-      throw new Error("Google Drive is connected to a different Measure account. Switch back to the account that owns these photos.");
+async function driveRequest(path: string, ownerUserId: string, init: RequestInit = {}): Promise<Response> {
+  const session = await getMeasureSession(ownerUserId);
+  const headers = new Headers(init.headers);
+  headers.set("Authorization", `Bearer ${session.access_token}`);
+  const response = await fetch(`${API_BASE}${path}`, { ...init, headers, cache: "no-store" });
+  if (response.status === 401) {
+    connectionByOwner.delete(ownerUserId);
+    throw new Error("Your Measure sign-in expired. Sign in again before using Google Drive.");
+  }
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({})) as { error?: string };
+    const message = payload.error ?? `Google Drive request failed (${response.status}).`;
+    if (/authorization needs to be renewed|not connected|sign-in/i.test(message)) {
+      connectionByOwner.delete(ownerUserId);
     }
-    return accessToken;
+    throw new Error(message);
   }
-  if (accessToken) clearDriveAuthorization();
-  if (tokenPromise) {
-    if (ownerUserId && tokenPromiseOwnerUserId !== ownerUserId) {
-      throw new Error("A Google Drive connection is already being prepared for a different Measure account.");
-    }
-    return tokenPromise;
-  }
-  if (!(window as any).google?.accounts?.oauth2) await loadGSI();
-  throw new Error("Google Drive needs to be connected. Reconnect Google Drive to upload photos. Your local data is safe.");
+  return response;
 }
 
-export function hasDriveAccessToken(ownerUserId?: string): boolean {
-  return Boolean(
-    accessToken &&
-    accessTokenExpiresAt - Date.now() > TOKEN_EXPIRY_SAFETY_WINDOW_MS &&
-    (!ownerUserId || authorizedOwnerUserId === ownerUserId),
-  );
+export async function getDriveConnectionStatus(ownerUserId: string): Promise<DriveStatus> {
+  if (!ownerUserId) return { connected: false, status: "disconnected", googleEmail: null };
+  const existing = statusFlights.get(ownerUserId);
+  if (existing) return existing;
+  const flight = (async () => {
+    const response = await driveRequest("/status", ownerUserId);
+    const status = await response.json() as DriveStatus;
+    connectionByOwner.set(ownerUserId, status);
+    return status;
+  })();
+  statusFlights.set(ownerUserId, flight);
+  try { return await flight; } finally { statusFlights.delete(ownerUserId); }
 }
 
-export function prepareDriveConnection(): Promise<void> {
-  return loadGSI();
+export function hasDriveConnection(ownerUserId?: string): boolean {
+  return Boolean(ownerUserId && connectionByOwner.get(ownerUserId)?.connected);
 }
 
-async function getOrCreateFolderId(token: string): Promise<string> {
-  const q = encodeURIComponent(
-    `mimeType = "application/vnd.google-apps.folder" and name = '${FOLDER_NAME}' and trashed = false`,
-  );
-  const res = await fetch(
-    `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,createdTime)&orderBy=createdTime`,
-    { headers: { Authorization: `Bearer ${token}` } },
-  );
-  if (!res.ok) {
-    handleUnauthorizedResponse(res, "folder lookup");
-    throw new Error(`Drive folder search failed: ${res.status}`);
-  }
-  const data = await res.json();
-  const files: Array<{ id: string; createdTime: string }> = data.files ?? [];
-  if (files.length > 0) return files[0].id;
+export function clearDriveAuthorization(ownerUserId?: string) {
+  if (ownerUserId) connectionByOwner.delete(ownerUserId);
+  else connectionByOwner.clear();
+  statusFlights.clear();
+}
 
-  const createRes = await fetch("https://www.googleapis.com/drive/v3/files", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      name: FOLDER_NAME,
-      mimeType: "application/vnd.google-apps.folder",
-    }),
-  });
-  if (!createRes.ok) {
-    handleUnauthorizedResponse(createRes, "folder creation");
-    throw new Error(`Drive folder create failed: ${createRes.status}`);
-  }
-  const created = await createRes.json();
-  return created.id as string;
+export async function prepareDriveConnection(ownerUserId?: string): Promise<DriveStatus | void> {
+  if (!ownerUserId) return;
+  return getDriveConnectionStatus(ownerUserId);
 }
 
 export class DriveImageStore implements ImageStore {
-  async upload(
-    blob: Blob,
-    meta: { id: string; mime: string; ownerUserId: string },
-  ): Promise<{ remoteId: string }> {
-    const token = await ensureAccessToken(meta.ownerUserId);
-    const folderId = await getOrCreateFolderId(token);
-
-    const ext = meta.mime.split("/")[1] ?? "jpg";
-    const metadata = {
-      name: `${meta.id}.${ext}`,
-      parents: [folderId],
-    };
+  async upload(blob: Blob, meta: { id: string; mime: string; ownerUserId: string }): Promise<{ remoteId: string }> {
     const form = new FormData();
-    form.append(
-      "metadata",
-      new Blob([JSON.stringify(metadata)], { type: "application/json" }),
-    );
-    form.append("file", blob);
+    form.append("imageId", meta.id);
+    form.append("mime", meta.mime);
+    form.append("file", blob, `${meta.id}.jpg`);
+    const response = await driveRequest("/upload", meta.ownerUserId, { method: "POST", body: form });
+    return response.json() as Promise<{ remoteId: string }>;
+  }
 
-    const res = await fetch(
-      "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart",
-      {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        body: form,
+  async download(remoteId: string, ownerUserId: string): Promise<Blob> {
+    const response = await driveRequest("/download", ownerUserId, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ remoteId }),
+    });
+    return response.blob();
+  }
+
+  async remove(remoteId: string, ownerUserId: string): Promise<void> {
+    await driveRequest(`/files/${encodeURIComponent(remoteId)}`, ownerUserId, { method: "DELETE" });
+  }
+
+  async reconnect(ownerUserId: string): Promise<void> {
+    const session = await getMeasureSession(ownerUserId);
+    const response = await fetch(`${API_BASE}/oauth/start`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+        "Content-Type": "application/json",
       },
-    );
-    if (!res.ok) {
-      handleUnauthorizedResponse(res, "photo upload");
-      const text = await res.text().catch(() => "");
-      throw new Error(`Drive upload failed: ${res.status} ${text}`);
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({})) as { error?: string };
+      throw new Error(payload.error ?? "Could not start Google Drive authorization.");
     }
-    const file = await res.json();
-    return { remoteId: file.id as string };
+    const payload = await response.json() as { authorizationUrl?: string };
+    if (!payload.authorizationUrl) throw new Error("Google did not provide an authorization URL.");
+    window.location.assign(payload.authorizationUrl);
   }
 
-  async download(remoteId: string): Promise<Blob> {
-    const token = await ensureAccessToken();
-    const res = await fetch(
-      `https://www.googleapis.com/drive/v3/files/${remoteId}?alt=media`,
-      { headers: { Authorization: `Bearer ${token}` } },
-    );
-    if (!res.ok) {
-      handleUnauthorizedResponse(res, "photo download");
-      throw new Error(`Drive download failed: ${res.status}`);
-    }
-    return res.blob();
-  }
-
-  async remove(remoteId: string): Promise<void> {
-    const token = await ensureAccessToken();
-    const res = await fetch(
-      `https://www.googleapis.com/drive/v3/files/${remoteId}`,
-      {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
-      },
-    );
-    if (!res.ok) {
-      handleUnauthorizedResponse(res, "photo deletion");
-      throw new Error(`Drive delete failed: ${res.status}`);
-    }
-  }
-
-  reconnect(ownerUserId: string): Promise<void> {
-    if (!ownerUserId) return Promise.reject(new Error("Sign in to Measure before connecting Google Drive."));
-    clearDriveAuthorization();
-    if ((window as any).google?.accounts?.oauth2) {
-      return requestAccessToken(true, ownerUserId).then(() => undefined);
-    }
-    return loadGSI().then(() => requestAccessToken(true, ownerUserId)).then(() => undefined);
+  async disconnect(ownerUserId: string): Promise<void> {
+    await driveRequest("/disconnect", ownerUserId, { method: "POST" });
+    connectionByOwner.delete(ownerUserId);
   }
 }
 
 export const driveImageStore = new DriveImageStore();
-
-// ---------------------------------------------------------------------------
-// Upload queue
-// ---------------------------------------------------------------------------
-
-const BACKOFF_MS = [5_000, 30_000, 2 * 60_000, 10 * 60_000];
-const MAX_ATTEMPTS = 8;
-let running = false;
-const lastAttemptAtById = new Map<string, number>();
 
 function backoffFor(attempts: number): number {
   if (attempts <= 0) return 0;
@@ -293,38 +166,32 @@ export async function processUploadQueue(
   onProgress?: (progress: UploadQueueProgress) => void,
 ): Promise<void> {
   if (!ownerUserId) throw new Error("A signed-in account is required to upload photos.");
-  if (running) return;
-  running = true;
+  if (runningOwners.has(ownerUserId)) return;
+  runningOwners.add(ownerUserId);
   try {
     const pending = await getPendingImages(ownerUserId);
-    // No queued photos means Drive authorization is irrelevant. This lets
-    // session/card metadata sync without requiring a Drive token unnecessarily.
     if (pending.length === 0) {
       onProgress?.({ completed: 0, total: 0, failed: 0, currentImageId: null });
       return;
     }
-    // Do not turn queued photos into failed uploads just because this page load
-    // has no in-memory Google token. Require explicit connection first.
-    if (store === driveImageStore) await ensureAccessToken(ownerUserId);
+    if (store === driveImageStore && !hasDriveConnection(ownerUserId)) {
+      const status = await getDriveConnectionStatus(ownerUserId);
+      if (!status.connected) throw new Error("Google Drive is not connected. Connect it to back up photos.");
+    }
     const now = Date.now();
-    const eligible = pending.filter((image) => {
-      const lastTry = lastAttemptAtById.get(image.id) ?? 0;
-      return now >= lastTry + backoffFor(image.attempts ?? 0) &&
-        (image.attempts ?? 0) < MAX_ATTEMPTS;
-    });
+    const eligible = pending.filter((image) =>
+      now >= (lastAttemptAtById.get(image.id) ?? 0) + backoffFor(image.attempts ?? 0) &&
+      (image.attempts ?? 0) < MAX_ATTEMPTS,
+    );
     let completed = 0;
     let failed = 0;
     onProgress?.({ completed, total: eligible.length, failed, currentImageId: null });
 
     for (const image of pending) {
       const lastTry = lastAttemptAtById.get(image.id) ?? 0;
-      const nextRetry = lastTry + backoffFor(image.attempts ?? 0);
-      if (now < nextRetry) continue;
-      if ((image.attempts ?? 0) >= MAX_ATTEMPTS) continue;
-
+      if (now < lastTry + backoffFor(image.attempts ?? 0) || (image.attempts ?? 0) >= MAX_ATTEMPTS) continue;
       onProgress?.({ completed, total: eligible.length, failed, currentImageId: image.id });
-      if (store === driveImageStore) await ensureAccessToken(ownerUserId);
-      const blob = await getLocalImageBlob(image.id);
+      const blob = await getLocalImageBlob(image.id, ownerUserId);
       if (!blob) {
         await markImageFailed(image.id, ownerUserId, "Local photo is no longer available.");
         completed += 1;
@@ -335,39 +202,28 @@ export async function processUploadQueue(
       lastAttemptAtById.set(image.id, Date.now());
       await markImageUploading(image.id, ownerUserId);
       try {
-        const { remoteId } = await store.upload(blob, {
-          id: image.id,
-          mime: image.mime,
-          ownerUserId,
-        });
+        const { remoteId } = await store.upload(blob, { id: image.id, mime: image.mime, ownerUserId });
         await markImageUploaded(image.id, ownerUserId, remoteId);
         lastAttemptAtById.delete(image.id);
         completed += 1;
         onProgress?.({ completed, total: eligible.length, failed, currentImageId: null });
       } catch (error) {
-        if (store === driveImageStore && hasDriveAccessToken() && !hasDriveAccessToken(ownerUserId)) {
+        const message = error instanceof Error ? error.message : "Upload failed.";
+        if (/authorization|not connected|sign-in/i.test(message)) {
           await resetImageUpload(image.id, ownerUserId);
           break;
         }
-        await markImageFailed(
-          image.id,
-          ownerUserId,
-          error instanceof Error ? error.message : "Upload failed.",
-        );
+        await markImageFailed(image.id, ownerUserId, message);
         completed += 1;
         failed += 1;
         onProgress?.({ completed, total: eligible.length, failed, currentImageId: null });
-        // An authorization failure invalidates the shared token. Stop here so
-        // the remaining queue entries stay pending instead of being marked as
-        // failed one by one without a usable connection.
-        if (store === driveImageStore && !hasDriveAccessToken(ownerUserId)) break;
       }
     }
   } finally {
-    running = false;
+    runningOwners.delete(ownerUserId);
   }
 }
 
 export function isUploadQueueRunning(): boolean {
-  return running;
+  return runningOwners.size > 0;
 }

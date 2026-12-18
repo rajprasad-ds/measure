@@ -72,14 +72,30 @@ For a session with multiple selected chapters, verify:
    - `20261125130000_feedback_grace_period.sql`
    - `20261125140000_chapter_thresholds.sql`
    - `20261126100000_multi_chapter_attempt_attribution.sql`
-4. Confirm Google Drive API is enabled in the Google Cloud project and the OAuth web client has `http://localhost:5173` and the production app origin under Authorized JavaScript origins. `.env.local` must contain `VITE_GOOGLE_CLIENT_ID` using that web client ID. Do not put the client secret in frontend environment variables.
-5. Select a photo. If Drive access has not been granted, use **Connect Google Drive** / **Reconnect Google Drive**, grant the `drive.file` permission, and confirm the image status changes to Uploaded.
-6. Confirm image metadata syncs to Supabase after upload and contains the Drive remote ID. Confirm the card's image reference survives reload.
-7. Test with multiple solution images. Confirm their order is preserved after reload and cloud sync.
-8. Test offline: create feedback and cards while offline, then reconnect. Confirm local records remain intact and sync without duplicates.
-9. Sign in on another device/browser and confirm cards, fact links, and images can be retrieved. Do not treat a card record syncing as proof that its image bytes and Drive metadata also synced.
-10. Sync a multi-chapter session and confirm selected subject/chapter pairs and each attempt's subject/chapter attribution round-trip without changing legacy single-chapter sessions.
-11. Apply `20261126100000_multi_chapter_attempt_attribution.sql` before deploying the client version that syncs multi-chapter sessions.
+   - `20261216090000_google_drive_backend_oauth.sql`
+   - `20261216110000_google_drive_google_subject.sql`
+4. Confirm the Google Drive API is enabled and the OAuth web client has the Worker callback URL under Authorized redirect URIs. Apply the backend OAuth migration and configure the Worker secrets and `ALLOWED_APP_ORIGINS` as described in the README. Never put the Google client secret, service-role key, or token-encryption key in frontend variables.
+5. Connect Drive, confirm the browser is redirected to Google, grant the `drive.file` permission, and verify Measure returns with Drive connected. Reload the browser and confirm the connection remains connected without another consent prompt.
+6. Upload a photo and confirm the image status changes to Uploaded. Confirm image metadata syncs to Supabase with the Drive remote ID and survives reload.
+7. Create a revision plan containing remote-only images. Confirm the planned session is saved before image preparation, the start action waits for every required image to be cached locally, and the revision timer starts only after readiness succeeds. Test an unavailable image and retry.
+8. Test multiple solution images. Confirm their order is preserved after reload and cloud sync.
+9. Test offline: create feedback and cards while offline, then reconnect. Confirm local records remain intact and sync without duplicates.
+10. Sign in on another device/browser and confirm cards, fact links, and images can be retrieved. Do not treat a card record syncing as proof that its image bytes and Drive metadata also synced.
+11. Sync a multi-chapter session and confirm selected subject/chapter pairs and each attempt's subject/chapter attribution round-trip without changing legacy single-chapter sessions.
+12. Apply `20261126100000_multi_chapter_attempt_attribution.sql` before deploying the client version that syncs multi-chapter sessions.
+
+## 9. Google Drive authorization, image readiness, and revision time
+
+1. Connect a Google account, reload the browser, close/reopen the tab, and confirm Drive remains connected without a new Google authorization. Confirm no Google refresh token or access token is present in browser storage.
+2. Open two Measure accounts in separate browser profiles. Connect different Google accounts and confirm each account sees only its own Drive connection and images.
+3. Start several simultaneous image downloads for one account. Confirm token refresh is coalesced, each image is downloaded once, and successful blobs are cached in that account's IndexedDB.
+4. Revoke the app's Google permission from the Google Account security page. Confirm Drive moves to reauthorization-required, metadata sync still succeeds, and only an explicit reconnect prompts again.
+5. With Drive disconnected, create a revision session that needs remote images. Confirm the created session and its identity persist, but no revision timer or active study interval starts. Connect Drive and retry; confirm the same created session is prepared and started only after every required prompt, solution, smarter-approach, queued-fact, and linked-fact image is local.
+6. Repeat with one missing or deleted Drive image. Confirm the session remains created, reports the preparation failure, and can be retried without creating a duplicate session or starting the timer.
+7. Create a revision session whose images are all already local while Drive is disconnected. Confirm no Drive authorization is requested and the session starts normally.
+8. For question revision, spend time solving and then spend additional time entering feedback. Confirm Study Interval counts only the solving activity segments. For fact revision, confirm the actual review/rating activity is counted, while paused gaps are excluded.
+9. Confirm long fact prompts shrink adaptively on revision home tiles and question/fact detail titles remain readable on narrow and wide screens.
+10. Confirm a successful backend OAuth connection does not itself trigger a full Drive upload/sync. Use **Sync now** for explicit synchronization, and confirm normal startup sync checks the backend connection rather than depending on browser-memory token state.
 
 ## 7. Session commit integrity
 

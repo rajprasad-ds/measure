@@ -67,13 +67,10 @@ function makeSessionRecord(
     chapter: isQuestion ? "Revision plan" : "Revision plan",
     startedAt,
     endedAt,
-    activitySegments:
-      snapshot.kind === "fact_revision"
-        ? snapshot.activitySegments.map((segment) => ({
-            startedAt: new Date(segment.startedAt).toISOString(),
-            endedAt: new Date(segment.endedAt).toISOString(),
-          }))
-        : [{ startedAt, endedAt }],
+    activitySegments: (snapshot.activitySegments ?? []).map((segment) => ({
+      startedAt: new Date(segment.startedAt).toISOString(),
+      endedAt: new Date(segment.endedAt).toISOString(),
+    })),
     plannedDurationMinutes: planned.plannedDurationMinutes,
     status:
       snapshot.kind === "question_revision" && snapshot.endedEarly
@@ -142,12 +139,35 @@ export async function createRevisionPlan(options: PlanOptions): Promise<Revision
   return plan;
 }
 
+export async function createPlannedRevisionSession(
+  userId: string,
+  planId: string,
+  plannedSessionId: string,
+): Promise<RevisionPlanRecord> {
+  requireUserId(userId);
+  return database.transaction("rw", database.revisionPlans, async () => {
+    const plan = await database.revisionPlans.get(planId);
+    if (!plan || plan.ownerUserId !== userId) throw new Error("That revision plan is unavailable.");
+    const planned = plan.sessions.find((session) => session.id === plannedSessionId);
+    if (!planned || planned.status === "completed") throw new Error("That revision session is no longer available.");
+    if (planned.status === "created" && planned.createdSessionId) return plan;
+    const updated: RevisionPlanRecord = {
+      ...plan,
+      sessions: plan.sessions.map((session) => session.id === plannedSessionId
+        ? { ...session, status: "created", createdSessionId: crypto.randomUUID() }
+        : session),
+    };
+    await database.revisionPlans.put(updated);
+    return updated;
+  });
+}
+
 function getPlannedSession(
   plan: RevisionPlanRecord,
   plannedSessionId: string,
 ): PlannedRevisionSession {
   const planned = plan.sessions.find((session) => session.id === plannedSessionId);
-  if (!planned || planned.status !== "planned") {
+  if (!planned || planned.status !== "created" || !planned.createdSessionId) {
     throw new Error("That revision session is no longer available.");
   }
   return planned;
@@ -178,6 +198,10 @@ export async function startPlannedRevisionSession(
         throw new Error("That revision plan is unavailable.");
       }
       const planned = getPlannedSession(plan, plannedSessionId);
+      // Keep the validated ID in a local constant so TypeScript can narrow it
+      // to string throughout both snapshot variants.
+      const sessionId = planned.createdSessionId;
+      if (!sessionId) throw new Error("That revision session has not been created yet.");
       const snapshot: ActiveRevisionSnapshot =
         planned.kind === "question_revision"
           ? {
@@ -185,7 +209,7 @@ export async function startPlannedRevisionSession(
               ownerUserId: userId,
               planId,
               plannedSessionId,
-              sessionId: crypto.randomUUID(),
+              sessionId,
               phase: "solving",
               endedEarly: false,
               startedAt: now,
@@ -194,6 +218,8 @@ export async function startPlannedRevisionSession(
               currentQuestionIndex: 0,
               timeByQuestionId: {},
               questionStartedAt: now,
+              activitySegments: [],
+              activeSegmentStartedAt: now,
               feedbackByQuestionId: {},
               forgottenFactIdsByQuestionId: {},
               newFactDraftsByQuestionId: {},
@@ -203,7 +229,7 @@ export async function startPlannedRevisionSession(
               ownerUserId: userId,
               planId,
               plannedSessionId,
-              sessionId: crypto.randomUUID(),
+              sessionId,
               dateKey: plan.dateKey,
               startedAt: now,
               factIds: planned.factIds,
@@ -246,6 +272,13 @@ export async function loadActiveRevision(
       endedEarly: now.getTime() < active.endsAt,
       questionStartedAt: null,
       timeByQuestionId,
+      activitySegments: [
+        ...(active.activitySegments ?? []),
+        ...((active.activeSegmentStartedAt ?? active.startedAt) == null
+          ? []
+          : [{ startedAt: active.activeSegmentStartedAt ?? active.startedAt, endedAt: Math.min(now.getTime(), active.endsAt) }]),
+      ].filter((segment) => segment.endedAt > segment.startedAt),
+      activeSegmentStartedAt: null,
     };
     await database.activeRevision.put(feedback);
     return feedback;
@@ -552,8 +585,24 @@ export async function submitQuestionRevisionFeedback(
         (total, id) => total + timeByQuestionId[id],
         0,
       );
+      const questionActivitySegments = [
+        ...(active.activitySegments ?? []),
+        ...(active.activeSegmentStartedAt == null || active.activeSegmentStartedAt === undefined
+          ? []
+          : [{ startedAt: active.activeSegmentStartedAt, endedAt: Math.min(now.getTime(), active.endsAt) }]),
+      ].filter((segment) => segment.endedAt > segment.startedAt);
+      if (questionActivitySegments.length === 0 && totalTimeMs > 0) {
+        questionActivitySegments.push({
+          startedAt: active.startedAt,
+          endedAt: Math.min(active.startedAt + totalTimeMs, active.endsAt),
+        });
+      }
       const record: SessionRecord = {
-        ...makeSessionRecord(active, planned, startedAt, endedAt),
+        ...makeSessionRecord({
+          ...active,
+          activitySegments: questionActivitySegments,
+          activeSegmentStartedAt: null,
+        }, planned, startedAt, endedAt),
         feedbackSubmittedAt: endedAt,
         status: options.endedEarly ? "ended_early" : "completed",
         rightCount,

@@ -36,7 +36,8 @@ export type PlannedRevisionSession = {
   questionIds: string[];
   factIds: string[];
   explanationByCardId: Record<string, string>;
-  status: "planned" | "completed";
+  status: "planned" | "created" | "completed";
+  createdSessionId?: string;
   completedSessionId?: string;
 };
 
@@ -63,6 +64,8 @@ export type ActiveQuestionRevision = {
   currentQuestionIndex: number;
   timeByQuestionId: Record<string, number>;
   questionStartedAt: number | null;
+  activitySegments: Array<{ startedAt: number; endedAt: number }>;
+  activeSegmentStartedAt: number | null;
   feedbackByQuestionId: Record<string, QuestionRevisionResult>;
   forgottenFactIdsByQuestionId: Record<string, string[]>;
   causeByQuestionId?: Record<string, Cause>;

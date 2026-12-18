@@ -208,6 +208,47 @@ describe("getPracticeTimelineSegments", () => {
     ]);
   });
 
+  it("excludes question revision feedback after solving has ended", () => {
+    const segments = getPracticeTimelineSegments(intervals, [
+      {
+        sessionKind: "question_revision",
+        startedAt: iso(8),
+        endedAt: iso(9),
+        activitySegments: [{ startedAt: iso(8), endedAt: iso(8, 25) }],
+      },
+    ]);
+    expect(segments.map(({ startAt, endAt }) => [startAt, endAt])).toEqual([
+      [timestamp(8), timestamp(8, 25)],
+    ]);
+  });
+
+  it("trims feedback time from historical question revision records", () => {
+    const segments = getPracticeTimelineSegments(intervals, [
+      {
+        sessionKind: "question_revision",
+        startedAt: iso(8),
+        endedAt: iso(9),
+        feedbackSubmittedAt: iso(9),
+        activeTimeMs: 25 * 60_000,
+        activitySegments: [{ startedAt: iso(8), endedAt: iso(9) }],
+      },
+    ]);
+    expect(segments.map(({ startAt, endAt }) => [startAt, endAt])).toEqual([
+      [timestamp(8), timestamp(8, 25)],
+    ]);
+  });
+
+  it("does not fall back to wall-clock duration when a revision has no active segments", () => {
+    expect(getPracticeTimelineSegments(intervals, [
+      {
+        sessionKind: "question_revision",
+        startedAt: iso(8),
+        endedAt: iso(9),
+        activitySegments: [],
+      },
+    ])).toEqual([]);
+  });
+
   it("ignores invalid or zero-length session timestamps", () => {
     expect(
       getPracticeTimelineSegments(intervals, [
