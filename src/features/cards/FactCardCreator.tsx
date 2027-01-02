@@ -13,6 +13,7 @@ type Props = {
   initialQuestionId?: string;
   initialTopicIds?: string[];
   lockInitialQuestionLink?: boolean;
+  allowQuestionLinking?: boolean;
   activeQuestions: Array<{ id: string; promptText: string; chapterId: string }>;
   onCreate: (input: FactCardInput) => Promise<FactCard>;
   onCreateLinked: (
@@ -21,6 +22,7 @@ type Props = {
   ) => Promise<FactCard>;
   onDone: (card: FactCard) => void;
   onError: (message: string | null) => void;
+  onSavingChange?: (saving: boolean) => void;
 };
 
 const KINDS: FactCardKind[] = ["fact", "formula", "reaction", "misconception", "trap"];
@@ -43,11 +45,13 @@ export default function FactCardCreator({
   initialQuestionId,
   initialTopicIds,
   lockInitialQuestionLink = false,
+  allowQuestionLinking = true,
   activeQuestions,
   onCreate,
   onCreateLinked,
   onDone,
   onError,
+  onSavingChange,
 }: Props) {
   const [step, setStep] = useState<Step>("subject");
   const [subjectId, setSubjectId] = useState(
@@ -76,7 +80,7 @@ export default function FactCardCreator({
     "prompt",
     "answer",
     ...(kind === "misconception" ? ["belief" as const] : []),
-    "link",
+    ...(allowQuestionLinking ? ["link" as const] : []),
   ];
   const stepNumber = Math.max(1, wizardSteps.indexOf(step) + 1);
 
@@ -113,6 +117,7 @@ export default function FactCardCreator({
     if (isSavingRef.current) return;
     isSavingRef.current = true;
     setIsSaving(true);
+    onSavingChange?.(true);
     onError(null);
     try {
       const input: FactCardInput = {
@@ -136,14 +141,13 @@ export default function FactCardCreator({
     } finally {
       isSavingRef.current = false;
       setIsSaving(false);
+      onSavingChange?.(false);
     }
   }
 
   return (
-    <div className="fact-wizard">
-      <p className="eyebrow">
-        NEW FACT CARD · STEP {stepNumber} OF {wizardSteps.length}
-      </p>
+    <div className="fact-wizard fact-card-wizard">
+      <p className="eyebrow">Step {stepNumber} of {wizardSteps.length}</p>
       <div
         className="fact-wizard-progress"
         role="progressbar"
@@ -152,7 +156,13 @@ export default function FactCardCreator({
         aria-valuemax={wizardSteps.length}
         aria-valuenow={stepNumber}
       >
-        <span style={{ width: `${(stepNumber / wizardSteps.length) * 100}%` }} />
+        {wizardSteps.map((wizardStep, index) => (
+          <span
+            key={wizardStep}
+            className={index < stepNumber ? "is-complete" : undefined}
+            aria-hidden="true"
+          />
+        ))}
       </div>
       <div className="feedback-step-panel" key={step} data-direction={direction}>
       {step === "subject" && (
@@ -376,11 +386,17 @@ export default function FactCardCreator({
               className="account-action-button"
               type="button"
               disabled={!contentImageId && !contentText.trim()}
-              onClick={() =>
-                go(kind === "misconception" ? "belief" : "link")
-              }
+              onClick={() => {
+                if (kind === "misconception") {
+                  go("belief");
+                } else if (allowQuestionLinking) {
+                  go("link");
+                } else {
+                  void submit(true);
+                }
+              }}
             >
-              Continue →
+              {allowQuestionLinking || kind === "misconception" ? "Continue →" : "Save fact card"}
             </button>
           </div>
         </section>
@@ -409,9 +425,12 @@ export default function FactCardCreator({
             <button
               className="account-action-button"
               type="button"
-              onClick={() => go("link")}
+              onClick={() => {
+                if (allowQuestionLinking) go("link");
+                else void submit(true);
+              }}
             >
-              Continue →
+              {allowQuestionLinking ? "Continue →" : "Save fact card"}
             </button>
           </div>
         </section>

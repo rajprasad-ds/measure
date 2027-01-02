@@ -2167,8 +2167,8 @@ export default function RevisionScreen(props: Props) {
           <section className="revision-fact-creator-sheet" role="dialog" aria-modal="true" aria-label="Create a fact card">
             <div className="revision-fact-creator-header">
               <div>
-                <p className="eyebrow">LINKED TO THIS QUESTION</p>
                 <h2>Create fact card</h2>
+                <p>This card will be linked to the question under review.</p>
               </div>
               <button type="button" className="account-secondary-button" onClick={() => setShowFactCreator(false)}>
                 Close

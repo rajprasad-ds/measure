@@ -9,6 +9,12 @@ const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(ma
 const CROP_SOURCE_WIDTH = 1600;
 const CROP_SOURCE_MAX_EDGE = 2000;
 
+function getScanFilter(strength: number): string {
+  const amount = clamp(strength, 0, 100) / 100;
+  if (amount === 0) return "none";
+  return `grayscale(${amount * 100}%) brightness(${1 + amount}) contrast(${1 + amount * 1.15})`;
+}
+
 export default function CropEditor({ file, onCancel, onUse, saving = false }: Props) {
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -19,6 +25,7 @@ export default function CropEditor({ file, onCancel, onUse, saving = false }: Pr
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
   const [rect, setRect] = useState<Rect>({ left: .06, top: .06, right: .94, bottom: .94 });
   const [zoom, setZoom] = useState(1);
+  const [scanStrength, setScanStrength] = useState(0);
   const [pan, setPan] = useState<Point>({ x: 0, y: 0 });
   const [ratio, setRatio] = useState("free");
   const [rotation, setRotation] = useState(0);
@@ -89,6 +96,7 @@ export default function CropEditor({ file, onCancel, onUse, saving = false }: Pr
     ctx.save();
     ctx.translate(stageSize.width / 2 + pan.x, stageSize.height / 2 + pan.y);
     ctx.scale(zoom, zoom);
+    ctx.filter = getScanFilter(scanStrength);
     ctx.drawImage(source, -stageSize.width / 2, -stageSize.height / 2, stageSize.width, stageSize.height);
     ctx.restore();
     const x = rect.left * stageSize.width, y = rect.top * stageSize.height;
@@ -101,7 +109,7 @@ export default function CropEditor({ file, onCancel, onUse, saving = false }: Pr
     ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.strokeRect(x, y, w, h);
     ctx.strokeStyle = "rgba(255,255,255,.48)"; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(x + w / 3, y); ctx.lineTo(x + w / 3, y + h); ctx.moveTo(x + 2 * w / 3, y); ctx.lineTo(x + 2 * w / 3, y + h); ctx.moveTo(x, y + h / 3); ctx.lineTo(x + w, y + h / 3); ctx.moveTo(x, y + 2 * h / 3); ctx.lineTo(x + w, y + 2 * h / 3); ctx.stroke();
-  }, [stageSize, rect, zoom, pan, sourceSize]);
+  }, [stageSize, rect, zoom, pan, sourceSize, scanStrength]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -234,6 +242,7 @@ export default function CropEditor({ file, onCancel, onUse, saving = false }: Pr
       out.width = 1200; out.height = Math.max(1,Math.round(1200*sh/sw));
       const ctx = out.getContext("2d");
       if (!ctx) throw new Error("Could not export this crop.");
+      ctx.filter = getScanFilter(scanStrength);
       ctx.drawImage(source,sx,sy,sw,sh,0,0,out.width,out.height);
       const blob = await new Promise<Blob>((resolve,reject)=>out.toBlob(b=>b?resolve(b):reject(new Error("Could not export this crop.")),"image/jpeg",.92));
       onUse(new File([blob],file.name.replace(/\.[^.]+$/,"")+".jpg",{type:"image/jpeg",lastModified:Date.now()}));
@@ -265,7 +274,24 @@ export default function CropEditor({ file, onCancel, onUse, saving = false }: Pr
       <div className="crop-editor-controls">
         <button type="button" onClick={()=>setRotation(r=>(r+270)%360)} aria-label="Rotate photo left">↶ <span>Rotate</span></button>
         <label>Zoom <input type="range" min="1" max="5" step=".05" value={zoom} onChange={e=>updateZoom(Number(e.target.value))}/><span>{zoom.toFixed(1)}×</span></label>
-        <button type="button" onClick={()=>{setZoom(1);setPan({x:0,y:0});setRect({left:.06,top:.06,right:.94,bottom:.94});setAspect("free");}}>Reset</button>
+        <button type="button" onClick={()=>{setZoom(1);setPan({x:0,y:0});setRect({left:.06,top:.06,right:.94,bottom:.94});setAspect("free");setScanStrength(0);}}>Reset</button>
+      </div>
+      <div className="crop-editor-scan">
+        <label htmlFor="crop-scan-strength">
+          <span>Document scan</span>
+          <output>{scanStrength === 0 ? "Off" : `${scanStrength}%`}</output>
+        </label>
+        <input
+          id="crop-scan-strength"
+          type="range"
+          min="0"
+          max="100"
+          step="1"
+          value={scanStrength}
+          aria-label="Document scan strength"
+          onChange={(event) => setScanStrength(Number(event.target.value))}
+        />
+        <p>Preview updates live. Increase it for dim pages.</p>
       </div>
       {error && <p role="alert" className="crop-editor-error">{error}</p>}
     </section>
