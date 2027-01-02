@@ -17,11 +17,9 @@ export default function PendingFeedbackScreen({ items, onBack, onResume, onDisca
   return (
     <main className="pending-feedback-screen measure-screen-enter">
       <section className="pending-feedback-page" aria-labelledby="pending-feedback-title">
-        <div className="pending-feedback-header">
+        <div className="pending-feedback-header app-page-heading">
           <div>
-            <p className="eyebrow">SESSION QUEUE</p>
             <h1 id="pending-feedback-title">Pending feedback</h1>
-            <p className="pending-feedback-intro">Your practice sessions are saved here. Finish the review whenever you have time.</p>
           </div>
           <button type="button" className="pending-feedback-back" onClick={onBack}>← Home</button>
         </div>

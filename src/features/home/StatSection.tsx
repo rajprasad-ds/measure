@@ -12,9 +12,9 @@ import {
 } from "../../lib/homeStats";
 
 const SUBJECT_COLORS: Record<string, string> = {
-  physics: "#ff2d6f",
-  chemistry: "#a6f600",
-  maths: "#00e5d4",
+  physics: "#FA114F",
+  chemistry: "#A6FF00",
+  maths: "#00FFF6",
 };
 
 const SUBJECT_ORDER = ["maths", "physics", "chemistry"];

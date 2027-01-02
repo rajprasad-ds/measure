@@ -192,8 +192,7 @@ export default function SessionSummaryScreen({
 
   return (
     <main className="setup-shell">
-      <section className="setup-card" aria-labelledby="summary-title">
-        <p className="eyebrow">SESSION SUMMARY</p>
+      <section className="setup-card app-page-card" aria-labelledby="summary-title">
         <h1 id="summary-title">{record.chapter}</h1>
         <p className="intro">
           {record.subject} · {record.status === "completed" ? "Duration completed" : "Ended early"}

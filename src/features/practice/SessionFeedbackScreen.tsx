@@ -655,16 +655,15 @@ export default function SessionFeedbackScreen({
     <main className="feedback-shell measure-v4-feedback" onChange={captureFormDraft}>
       <section className="feedback-page" aria-labelledby="feedback-title">
         {persistenceError && <p className="database-error" role="alert">{persistenceError}</p>}
-        <header className="feedback-header">
+        <header className="feedback-header app-page-heading">
           <div>
-            <p className="eyebrow">SESSION REVIEW</p>
             <h1 id="feedback-title">{chapter?.name ?? "Practice session"}</h1>
             <p className="feedback-subtitle">
               {chapterSubject ? `${chapterSubject.name} · ` : ""}
               {session.selectedChapters.length > 1
                 ? `Selected: ${sessionChapterLabel} · `
                 : ""}
-              One question at a time. One task at a time.
+              Review each timed question.
             </p>
           </div>
           <p className="feedback-active-time">

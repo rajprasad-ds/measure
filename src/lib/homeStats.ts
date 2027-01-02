@@ -40,6 +40,19 @@ export interface StreakResult {
   metToday: boolean;
 }
 
+export interface PracticeActivityDay {
+  dateKey: string;
+  questionCount: number;
+}
+
+export interface PracticeActivityResult {
+  days: PracticeActivityDay[];
+  totalQuestions: number;
+  activeDays: number;
+  currentStreak: number;
+  longestStreak: number;
+}
+
 type CoverageChapter = Pick<SyllabusChapter, "id"> & { subjectId?: string };
 
 function chapterKey(subjectId: string | undefined, chapterId: string): string {
@@ -68,6 +81,74 @@ export function getLocalDateKey(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+/**
+ * Daily valid-question activity over the current and previous four local months.
+ * Question revisions count; fact revisions and invalid-question reports do not.
+ */
+export function getPracticeActivity(
+  sessions: SessionRecord[],
+  attempts: AttemptRecord[],
+  now: number,
+): PracticeActivityResult {
+  const todayKey = getLocalDateKey(new Date(now));
+  const firstDay = new Date(now);
+  firstDay.setDate(1);
+  firstDay.setMonth(firstDay.getMonth() - 4);
+  const firstDayKey = getLocalDateKey(firstDay);
+  const attemptsBySession = new Map<string, AttemptRecord[]>();
+
+  for (const attempt of attempts) {
+    const records = attemptsBySession.get(attempt.sessionId) ?? [];
+    records.push(attempt);
+    attemptsBySession.set(attempt.sessionId, records);
+  }
+
+  const countsByDay = new Map<string, number>();
+  for (const session of sessions) {
+    if (session.sessionKind === "fact_revision") continue;
+    const endedAt = Date.parse(session.endedAt);
+    if (!Number.isFinite(endedAt) || endedAt > now) continue;
+
+    const dateKey = getLocalDateKey(new Date(endedAt));
+    if (dateKey > todayKey) continue;
+
+    const sessionAttempts = attemptsBySession.get(session.id);
+    const questionCount = sessionAttempts
+      ? sessionAttempts.filter((attempt) => attempt.result !== "wrong_question").length
+      : Math.max(0, session.timedQuestionCount ?? 0);
+    if (questionCount === 0) continue;
+    countsByDay.set(dateKey, (countsByDay.get(dateKey) ?? 0) + questionCount);
+  }
+
+  const days: PracticeActivityDay[] = [];
+  for (let dateKey = firstDayKey; dateKey <= todayKey; dateKey = shiftDateKey(dateKey, 1)) {
+    days.push({ dateKey, questionCount: countsByDay.get(dateKey) ?? 0 });
+  }
+  const totalQuestions = days.reduce((total, day) => total + day.questionCount, 0);
+  const activeDays = days.filter((day) => day.questionCount > 0).length;
+
+  let longestStreak = 0;
+  let runLength = 0;
+  let previousActiveDate: string | undefined;
+  const allActiveDates = [...countsByDay.keys()].sort();
+  for (const dateKey of allActiveDates) {
+    runLength = previousActiveDate && shiftDateKey(previousActiveDate, 1) === dateKey
+      ? runLength + 1
+      : 1;
+    longestStreak = Math.max(longestStreak, runLength);
+    previousActiveDate = dateKey;
+  }
+
+  let currentStreak = 0;
+  let currentDate = countsByDay.has(todayKey) ? todayKey : shiftDateKey(todayKey, -1);
+  while (countsByDay.has(currentDate)) {
+    currentStreak += 1;
+    currentDate = shiftDateKey(currentDate, -1);
+  }
+
+  return { days, totalQuestions, activeDays, currentStreak, longestStreak };
 }
 
 function dateFromKey(key: string): Date {

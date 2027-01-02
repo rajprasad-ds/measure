@@ -3,6 +3,7 @@ import type { AttemptRecord, SessionRecord } from "../database";
 import {
   getRecentAccuracy,
   getRecentAvgTimePerQuestion,
+  getPracticeActivity,
   getStreak,
   getSubjectTargets,
   getSyllabusCoverage,
@@ -333,5 +334,51 @@ describe("getStreak", () => {
     ], subjectMap, new Set<string>(), now);
     expect(result.count).toBe(0);
     expect(result.metToday).toBe(false);
+  });
+});
+
+describe("getPracticeActivity", () => {
+  it("counts valid practice and question-revision attempts, but not fact revisions", () => {
+    const result = getPracticeActivity(
+      [
+        session({ id: "today", timedQuestionCount: 20, endedAt: onLocalDay(0) }),
+        session({
+          id: "revision",
+          sessionKind: "question_revision",
+          timedQuestionCount: 3,
+          endedAt: onLocalDay(-1),
+        }),
+        session({
+          id: "facts",
+          sessionKind: "fact_revision",
+          timedQuestionCount: 10,
+          endedAt: onLocalDay(0),
+        }),
+        session({ id: "old", timedQuestionCount: 10, endedAt: onLocalDay(-366) }),
+        session({ id: "future", timedQuestionCount: 10, endedAt: onLocalDay(1) }),
+      ],
+      [
+        attempt("valid", "today", "maths", "maths-c01", "right"),
+        attempt("invalid", "today", "maths", "maths-c01", "wrong_question"),
+      ],
+      now,
+    );
+
+    expect(result.totalQuestions).toBe(4);
+    expect(result.days).toHaveLength(148);
+    expect(result.activeDays).toBe(2);
+    expect(result.currentStreak).toBe(2);
+    expect(result.longestStreak).toBe(2);
+    expect(result.days.at(-1)?.questionCount).toBe(1);
+  });
+
+  it("uses the last completed day for the current run when today is still quiet", () => {
+    const result = getPracticeActivity([
+      session({ endedAt: onLocalDay(-1), timedQuestionCount: 2 }),
+      session({ endedAt: onLocalDay(-3), timedQuestionCount: 5 }),
+    ], [], now);
+
+    expect(result.currentStreak).toBe(1);
+    expect(result.longestStreak).toBe(1);
   });
 });

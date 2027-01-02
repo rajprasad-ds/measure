@@ -17,7 +17,8 @@ import { getDriveConnectionStatus } from "../images/driveImageStore";
 import { downloadAndCacheImageBlob } from "../images/imageDownloadCoordinator";
 import CardPicker from "../cards/CardPicker";
 import FactCardCreator from "../cards/FactCardCreator";
-import MainNavigation from "../navigation/MainNavigation";
+import QuickFactCardCreator from "../cards/QuickFactCardCreator";
+import MainNavigation, { type NavigationTab } from "../navigation/MainNavigation";
 import type { ResolvedStudyInterval } from "../study-interval/studyInterval";
 import {
   getFactRevisionPriority,
@@ -54,8 +55,9 @@ type Props = {
   sessions: SessionRecord[];
   intervals: ResolvedStudyInterval[];
   remainingStudyMinutes: number;
-  onNavigate: (tab: "practice" | "revision" | "cards" | "history" | "sync") => void;
+  onNavigate: (tab: NavigationTab) => void;
   onConnectDrive: () => Promise<boolean>;
+  onCreateFact: (input: FactCardInput) => Promise<FactCard>;
   onCreateLinkedFact: (input: FactCardInput, questionId: string) => Promise<FactCard>;
   onLinkFact: (questionId: string, factId: string) => Promise<void>;
   onImageUploadComplete: () => void;
@@ -954,6 +956,7 @@ export default function RevisionScreen(props: Props) {
     remainingStudyMinutes,
     onNavigate,
     onConnectDrive,
+    onCreateFact,
     onCreateLinkedFact,
     onLinkFact,
     onImageUploadComplete,
@@ -965,6 +968,7 @@ export default function RevisionScreen(props: Props) {
   const [selectedCard, setSelectedCard] = useState<SelectedRevisionCard | null>(null);
   const [requestedMinutes, setRequestedMinutes] = useState(30);
   const [showFactCreator, setShowFactCreator] = useState(false);
+  const [showQuickFactCreator, setShowQuickFactCreator] = useState(false);
   const [showFactSearch, setShowFactSearch] = useState(false);
   const [solutionRevealed, setSolutionRevealed] = useState(false);
   const [feedbackIndex, setFeedbackIndex] = useState(0);
@@ -1615,13 +1619,23 @@ export default function RevisionScreen(props: Props) {
 
   return (
     <main className="cards-shell revision-shell">
-      <header className="cards-header">
+      <header className="cards-header app-page-heading">
         <div>
-          <p className="eyebrow">Measure · adaptive review</p>
           <h1>Revision</h1>
-          <p>Let your review history decide what deserves attention next.</p>
         </div>
       </header>
+
+      {!isLoading && !active && (
+        <button
+          className="revision-add-fact-fab"
+          type="button"
+          aria-haspopup="dialog"
+          onClick={() => setShowQuickFactCreator(true)}
+        >
+          <span aria-hidden="true">+</span>
+          Add fact card
+        </button>
+      )}
 
       {error && <p className="database-error" role="alert">{error}</p>}
 
@@ -2186,6 +2200,14 @@ export default function RevisionScreen(props: Props) {
             />
           </section>
         </div>
+      )}
+      {showQuickFactCreator && !active && (
+        <QuickFactCardCreator
+          userId={userId}
+          onImageUploadComplete={onImageUploadComplete}
+          onCreate={onCreateFact}
+          onClose={() => setShowQuickFactCreator(false)}
+        />
       )}
       {createPortal(
         <AnimatePresence initial={false}>

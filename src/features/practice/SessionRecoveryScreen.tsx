@@ -32,9 +32,8 @@ export default function SessionRecoveryScreen({
 
   return (
     <main className="setup-shell">
-      <section className="setup-card recovery-card" aria-labelledby="resume-title">
-        <p className="eyebrow">SESSION RECOVERY</p>
-        <h1 id="resume-title">An unfinished session was saved.</h1>
+      <section className="setup-card app-page-card recovery-card" aria-labelledby="resume-title">
+        <h1 id="resume-title">Resume session</h1>
         <p className="intro">
           {subjectNames.join(", ")} · {chapterNames.join(", ")} ·{" "}
           {session.duration} min
