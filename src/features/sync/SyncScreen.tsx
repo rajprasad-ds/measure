@@ -1,6 +1,6 @@
 import type { SessionRecord } from "../../database";
 import type { FactCard } from "../cards/types";
-import MainNavigation from "../navigation/MainNavigation";
+import MainNavigation, { type NavigationTab } from "../navigation/MainNavigation";
 type SyncStatus = "idle" | "syncing" | "synced" | "offline" | "error";
 type DriveStatus = "loading" | "idle" | "connecting" | "connected" | "error";
 type SyncPhase = "sessions" | "photos" | "finalizing" | null;
@@ -12,7 +12,7 @@ type Props = {
   pendingPhotoCount: number; syncPhase: SyncPhase; photoUploadProgress: PhotoUploadProgress;
   syncingSessionId: string | null; syncingFactCardId: string | null;
   driveProgress: Record<string, DriveProgress>;
-  onBack: () => void; onNavigate: (tab: "practice" | "revision" | "cards" | "history" | "sync") => void;
+  onBack: () => void; onNavigate: (tab: NavigationTab) => void;
   onSyncNow: () => void; onConnectDrive: () => void; onSignIn: () => void;
 };
 
@@ -109,9 +109,9 @@ export default function SyncScreen({
   };
   return (
     <main className="sync-shell">
-      <header className="sync-header">
+      <header className="sync-header app-page-heading">
         <button className="sync-back-button" type="button" onClick={onBack} aria-label="Back to practice">←</button>
-        <div><p className="eyebrow">YOUR DATA</p><h1>Sync</h1></div>
+        <div><h1>Sync</h1></div>
       </header>
       <section className={allComplete ? "sync-overview is-complete" : "sync-overview"}>
         <div className="sync-overview-top">

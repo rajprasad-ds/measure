@@ -6,6 +6,8 @@ type Rect = { left: number; top: number; right: number; bottom: number };
 type Point = { x: number; y: number };
 
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
+const CROP_SOURCE_WIDTH = 1600;
+const CROP_SOURCE_MAX_EDGE = 2000;
 
 export default function CropEditor({ file, onCancel, onUse, saving = false }: Props) {
   const stageRef = useRef<HTMLDivElement>(null);
@@ -27,20 +29,36 @@ export default function CropEditor({ file, onCancel, onUse, saving = false }: Pr
     let bitmap: ImageBitmap | undefined;
     void (async () => {
       try {
-        bitmap = await createImageBitmap(file);
+        bitmap = await createImageBitmap(file, {
+          resizeWidth: CROP_SOURCE_WIDTH,
+          resizeQuality: "high",
+        });
         if (cancelled) return;
+        const scale = Math.min(
+          1,
+          CROP_SOURCE_MAX_EDGE / Math.max(bitmap.width, bitmap.height),
+        );
+        const bitmapWidth = bitmap.width * scale;
+        const bitmapHeight = bitmap.height * scale;
         const quarter = ((rotation % 360) + 360) % 360;
-        const w = quarter % 180 ? bitmap.height : bitmap.width;
-        const h = quarter % 180 ? bitmap.width : bitmap.height;
+        const w = quarter % 180 ? bitmapHeight : bitmapWidth;
+        const h = quarter % 180 ? bitmapWidth : bitmapHeight;
         const canvas = document.createElement("canvas");
-        canvas.width = w; canvas.height = h;
+        canvas.width = Math.max(1, Math.round(w));
+        canvas.height = Math.max(1, Math.round(h));
         const ctx = canvas.getContext("2d");
         if (!ctx) throw new Error("Could not prepare this photo.");
-        ctx.translate(w / 2, h / 2);
+        ctx.translate(canvas.width / 2, canvas.height / 2);
         ctx.rotate(quarter * Math.PI / 180);
-        ctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2);
+        ctx.drawImage(
+          bitmap,
+          -bitmapWidth / 2,
+          -bitmapHeight / 2,
+          bitmapWidth,
+          bitmapHeight,
+        );
         sourceRef.current = canvas;
-        setSourceSize({ width: w, height: h });
+        setSourceSize({ width: canvas.width, height: canvas.height });
         setZoom(1); setPan({ x: 0, y: 0 });
         setRect({ left: .06, top: .06, right: .94, bottom: .94 });
       } catch (e) { if (!cancelled) setError(e instanceof Error ? e.message : "Could not open this photo."); }
@@ -225,7 +243,13 @@ export default function CropEditor({ file, onCancel, onUse, saving = false }: Pr
   const handles = ["nw","n","ne","e","se","s","sw","w"];
   return <div className="crop-editor-backdrop">
     <section className="crop-editor" role="dialog" aria-modal="true" aria-label="Crop photo">
-      <header className="crop-editor-header"><button type="button" onClick={onCancel} disabled={saving}>Cancel</button><strong>Crop photo</strong><button type="button" onClick={usePhoto} disabled={saving}>Done</button></header>
+      <header className="crop-editor-header">
+        <button type="button" onClick={onCancel} disabled={saving}>Cancel</button>
+        <strong>Crop photo</strong>
+        <button type="button" className="crop-editor-use" onClick={usePhoto} disabled={saving}>
+          {saving ? "Saving…" : "Use photo"}
+        </button>
+      </header>
       <div className="crop-editor-stage-wrap">
         <div ref={stageRef} className="crop-editor-stage" style={{ aspectRatio: `${sourceSize.width} / ${sourceSize.height}`, width: `min(100%, calc(48dvh * ${sourceSize.width} / ${sourceSize.height}))` }}>
           <canvas ref={canvasRef} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp} className="crop-editor-canvas" />
@@ -239,12 +263,11 @@ export default function CropEditor({ file, onCancel, onUse, saving = false }: Pr
         {["free","original","1:1","4:3","16:9"].map(v=><button key={v} type="button" aria-pressed={ratio===v} onClick={()=>setAspect(v)}>{v==="free"?"Free":v==="original"?"Original":v}</button>)}
       </nav>
       <div className="crop-editor-controls">
-        <button type="button" onClick={()=>setRotation(r=>(r+270)%360)}>↶ Rotate</button>
+        <button type="button" onClick={()=>setRotation(r=>(r+270)%360)} aria-label="Rotate photo left">↶ <span>Rotate</span></button>
         <label>Zoom <input type="range" min="1" max="5" step=".05" value={zoom} onChange={e=>updateZoom(Number(e.target.value))}/><span>{zoom.toFixed(1)}×</span></label>
         <button type="button" onClick={()=>{setZoom(1);setPan({x:0,y:0});setRect({left:.06,top:.06,right:.94,bottom:.94});setAspect("free");}}>Reset</button>
       </div>
       {error && <p role="alert" className="crop-editor-error">{error}</p>}
-      <footer className="crop-editor-footer"><button type="button" onClick={onCancel} disabled={saving}>Cancel</button><button type="button" onClick={usePhoto} disabled={saving}>{saving?"Saving…":"Use photo"}</button></footer>
     </section>
   </div>;
 }

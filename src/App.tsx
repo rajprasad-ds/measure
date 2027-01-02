@@ -86,6 +86,7 @@ import MainNavigation from "./features/navigation/MainNavigation";
 import SyncScreen from "./features/sync/SyncScreen";
 import StudyIntervalPanel from "./features/study-interval/StudyIntervalPanel";
 import StatSection from "./features/home/StatSection";
+import StreakScreen from "./features/home/StreakScreen";
 import RevisionScreen from "./features/revision/RevisionScreen";
 import { loadActiveRevision } from "./features/revision/revisionRepository";
 import { getLocalDateKey } from "./lib/homeStats";
@@ -103,7 +104,7 @@ function activeSessionId(ownerUserId: string): string {
 }
 
 function App() {
-  const [activeTab, setActiveTab] = useState<"practice" | "revision" | "cards" | "history" | "sync" | "pending-feedback">(
+  const [activeTab, setActiveTab] = useState<"practice" | "revision" | "cards" | "history" | "streak" | "sync" | "pending-feedback">(
     "practice",
   );
   const [setup, setSetup] = useState<SessionSetup>({
@@ -261,7 +262,7 @@ function App() {
     );
   }
 
-  function navigate(tab: "practice" | "revision" | "cards" | "history" | "sync" | "pending-feedback") {
+  function navigate(tab: "practice" | "revision" | "cards" | "history" | "streak" | "sync" | "pending-feedback") {
     setActiveTab(tab);
   }
 
@@ -2638,9 +2639,8 @@ function App() {
   if (isAuthLoading || isLoadingActiveSession) {
     return (
       <main className="setup-shell">
-        <section className="setup-card" aria-live="polite">
-          <p className="eyebrow">JEE PRACTICE</p>
-          <h1>Checking for an active session.</h1>
+        <section className="setup-card app-page-card" aria-live="polite">
+          <h1>Loading your study space…</h1>
         </section>
       </main>
     );
@@ -2649,8 +2649,7 @@ function App() {
   if (!authUser) {
     return (
       <main className="setup-shell">
-        <section className="setup-card" aria-labelledby="app-title">
-          <p className="eyebrow">MEASURE · JEE PRACTICE</p>
+        <section className="setup-card app-page-card" aria-labelledby="app-title">
           <h1 id="app-title">Sign in to continue.</h1>
           <p className="intro">
             A Google account is required so every practice session, question
@@ -2712,6 +2711,12 @@ function App() {
           onNavigate={navigate}
           onConnectDrive={() => connectGoogleDrive()}
           onImageUploadComplete={() => { if (authUser) void performSync(authUser); }}
+          onCreateFact={async (input) => {
+            const card = await createFactCard(input, { userId: authUser.id });
+            await refreshCardData();
+            void performSync(authUser);
+            return card;
+          }}
           onCreateLinkedFact={(input, questionId) =>
             createFactCardAndLink(input, questionId, { userId: authUser.id }).then(async (card) => {
               await refreshCardData();
@@ -2857,9 +2862,8 @@ function App() {
     return (
       <TabScreenTransition screenKey={activeTab}>
       <main className="cards-shell">
-        <header className="cards-header">
+        <header className="cards-header app-page-heading">
           <div>
-            <p className="eyebrow">YOUR STUDY</p>
             <h1>Study history</h1>
           </div>
         </header>
@@ -2897,6 +2901,19 @@ function App() {
         </section>
         <MainNavigation activeTab={activeTab} onNavigate={navigate} />
       </main>
+      </TabScreenTransition>
+    );
+  }
+
+  if (!session && activeTab === "streak") {
+    return (
+      <TabScreenTransition screenKey={activeTab}>
+        <StreakScreen
+          sessions={savedSessions}
+          attempts={attemptRecords}
+          now={now}
+          onNavigate={navigate}
+        />
       </TabScreenTransition>
     );
   }
@@ -3028,9 +3045,8 @@ function App() {
 
         <section className="measure-create-card" aria-labelledby="measure-create-title">
           <div>
-            <p className="measure-overline">READY WHEN YOU ARE</p>
-            <h2 id="measure-create-title">Start a new<br />practice session</h2>
-            <p>Choose one or more chapters and time. Pick up where your next study interval allows.</p>
+            <h2 id="measure-create-title">Start a practice session</h2>
+            <p>Choose chapters and set your session length.</p>
           </div>
           <form className="setup-form" onSubmit={startSession}>
             {studyIntervalError && <p className="database-error" role="alert">{studyIntervalError}</p>}

@@ -6,7 +6,7 @@ import ImageInput from "../images/ImageInput";
 import SearchSelect from "../../SearchSelect";
 import CardImage from "../images/CardImage";
 import FactCardCreator from "./FactCardCreator";
-import MainNavigation from "../navigation/MainNavigation";
+import MainNavigation, { type NavigationTab } from "../navigation/MainNavigation";
 import type { AttemptRecord } from "../../database";
 import type {
   FactCard,
@@ -37,7 +37,7 @@ type Props = {
   onUnlink: (questionId: string, factId: string) => Promise<void>;
   onRefresh: () => Promise<void>;
   activeTab: "practice" | "cards" | "history";
-  onNavigate: (tab: "practice" | "revision" | "cards" | "history" | "sync") => void;
+  onNavigate: (tab: NavigationTab) => void;
 };
 
 type EditorState =
@@ -232,11 +232,9 @@ export default function CardsScreen(props: Props) {
   if (mode === "create") {
     return (
       <main className="cards-shell">
-        <header className="cards-header">
+        <header className="cards-header app-page-heading">
           <div>
-            <p className="eyebrow">YOUR STUDY LIBRARY</p>
             <h1>Cards</h1>
-            <p className="cards-intro">Create a new fact card, one step at a time.</p>
           </div>
           <div className="cards-create-actions">
             <button type="button" onClick={() => setMode("search")}>← Back to search</button>
@@ -263,9 +261,8 @@ export default function CardsScreen(props: Props) {
 
   return (
     <main className="cards-shell">
-      <header className="cards-header">
+      <header className="cards-header app-page-heading">
         <div>
-          <p className="eyebrow">YOUR STUDY LIBRARY</p>
           <h1>Cards</h1>
           <p className="cards-intro">Review saved questions and the ideas they exposed.</p>
         </div>
